@@ -1,7 +1,10 @@
-﻿require('dotenv').config();
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 const connectDB = require('./config/db');
+const { LOCAL_UPLOAD_DIR } = require('./config/cloudinary');
+
 const app = express();
 
 const DEFAULT_ORIGINS = [
@@ -28,9 +31,12 @@ app.use(cors({
     return callback(null, false);
   },
 }));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
+app.use('/uploads', express.static(path.resolve(LOCAL_UPLOAD_DIR)));
+
 app.get('/', (req, res) => { res.send('API running'); });
 app.get('/api/health', (req, res) => { res.json({ ok: true }); });
+
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/routes', require('./routes/routeRoutes'));
 app.use('/api/schedules', require('./routes/scheduleRoutes'));
@@ -40,9 +46,12 @@ app.use('/api/messages', require('./routes/messageRoutes'));
 app.use('/api/uploads', require('./routes/uploadRoutes'));
 app.use('/api/lost-found', require('./routes/lostFoundRoutes'));
 app.use('/api/complaints', require('./routes/complaintRoutes'));
+app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/site-content', require('./routes/siteContentRoutes'));
+app.use('/api/chat', require('./routes/chatRoutes'));
+
 const { errorHandler } = require('./middleware/errorHandler');
 app.use(errorHandler);
+
 const PORT = process.env.PORT || 5000;
 connectDB().then(() => app.listen(PORT, () => console.log(`🚀 Server running on ${PORT}`)));
-
-

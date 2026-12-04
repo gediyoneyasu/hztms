@@ -1,23 +1,30 @@
-﻿.svc-card {
-  padding: 32px;
+.svc-card {
+  padding: 32px 26px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
+  border-radius: 18px;
 }
 
 .svc-icon {
-  font-size: 36px;
+  font-size: 34px;
   margin-bottom: 16px;
-  background: #f8fafc;
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
+  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
   display: grid;
   place-items: center;
+  border: 1px solid #fed7aa;
 }
 
 .svc-card h3 {
   font-size: 20px;
-  margin: 10px 0;
+  margin: 8px 0 10px;
+}
+
+.svc-walkin-callout {
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border-left: 5px solid var(--accent);
 }

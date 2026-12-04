@@ -1,0 +1,157 @@
+.notif-page {
+  max-width: 960px;
+}
+
+.notif-login-hint {
+  padding: 18px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.notif-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.notif-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notif-filters button {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.notif-filters button.active,
+.notif-filters button:hover {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.notif-empty {
+  padding: 50px 24px;
+  text-align: center;
+}
+
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.notif-card {
+  display: flex;
+  gap: 16px;
+  padding: 20px;
+  border-left: 5px solid #3b82f6;
+}
+
+.notif-card.status-success {
+  border-left-color: #22c55e;
+}
+
+.notif-card.status-rejected {
+  border-left-color: #ef4444;
+}
+
+.notif-card.status-warning {
+  border-left-color: #f59e0b;
+}
+
+.notif-card.unread {
+  background: #f8fafc;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+.notif-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: #eef2ff;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.notif-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.notif-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.notif-head h3 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.notif-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.unread-dot {
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.notif-body p {
+  color: var(--mfg);
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+
+.notif-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.notif-link-btn,
+.notif-read-btn {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
+
+@media (max-width: 640px) {
+  .notif-login-hint {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .notif-card {
+    flex-direction: column;
+  }
+}

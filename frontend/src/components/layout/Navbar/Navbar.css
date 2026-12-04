@@ -1,4 +1,4 @@
-﻿.main-nav {
+.main-nav {
   display: flex;
   align-items: center;
   justify-content: center; 
@@ -72,6 +72,6 @@
   color: var(--primary);
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1024px) {
   .main-nav { display: none; }
 }

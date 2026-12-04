@@ -1,50 +1,123 @@
-﻿import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import Field from '../../components/ui/Field/Field.jsx';
 import Modal from '../../components/ui/Modal/Modal.jsx';
 import { API_URL } from '../../utils/constants.js';
 import './Contact.css';
 
 export default function Contact() {
+  const { user } = useAuth();
+  const { t, lang } = useLanguage();
   const [sent, setSent] = useState(false);
-  const [formData, setFormData] = useState({ name: '', email: '', message: '' });
+  const [sending, setSending] = useState(false);
+  const [formData, setFormData] = useState({
+    name: user?.name || '',
+    email: user?.email || '',
+    phone: '',
+    subject: '',
+    message: '',
+  });
+
+  useEffect(() => {
+    if (user) {
+      setFormData((prev) => ({
+        ...prev,
+        name: prev.name || user.name || '',
+        email: prev.email || user.email || '',
+      }));
+    }
+  }, [user]);
 
   const submit = async (e) => {
     e.preventDefault();
+    setSending(true);
     try {
-      await fetch(`${API_URL}/messages`, {
+      const res = await fetch(`${API_URL}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
       });
+      if (!res.ok) throw new Error('Failed to send');
       setSent(true);
-    } catch (err) { alert('Failed to send message'); }
+      setFormData((prev) => ({ ...prev, subject: '', message: '' }));
+    } catch {
+      alert(lang === 'am' ? 'መልእክቱን መላክ አልተቻለም' : 'Failed to send message');
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
     <>
       <div className="banner">
         <div className="wrap">
-          <h1>Contact Us</h1>
-          <p>We&apos;re here to help with bookings, lost items, and complaints.</p>
+          <h1>{t('contactTitle')}</h1>
+          <p>{t('contactSub')}</p>
         </div>
       </div>
 
       <section className="s wrap contact">
         <form className="form card contact-form" onSubmit={submit}>
-          <Field label="Full name" required onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
-          <Field label="Email" type="email" required onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
+          <Field
+            label={t('contactName')}
+            value={formData.name}
+            required
+            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+          />
+          <Field
+            label={t('contactEmail')}
+            type="email"
+            value={formData.email}
+            required
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+          />
+          <Field
+            label={t('contactPhone')}
+            value={formData.phone}
+            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+          />
+          <Field
+            label={t('contactSubject')}
+            value={formData.subject}
+            required
+            onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+          />
           <div className="field-wrap">
-            <label className="field-label">Message</label>
-            <textarea className="field" rows="5" required onChange={(e) => setFormData({ ...formData, message: e.target.value })} />
+            <label className="field-label">{t('contactMsg')}</label>
+            <textarea
+              className="field"
+              rows="5"
+              value={formData.message}
+              required
+              onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+            />
           </div>
-          <button className="btn btn-primary" type="submit">Send message</button>
+          <button className="btn btn-primary" type="submit" disabled={sending}>
+            {sending ? (lang === 'am' ? 'በመላክ ላይ...' : 'Sending...') : t('contactSubmit')}
+          </button>
         </form>
       </section>
 
       <Modal open={sent} onClose={() => setSent(false)}>
-        <h3>Message sent</h3>
-        <p className="muted" style={{ marginTop: 8 }}>Thank you — our team will reply within 24 hours.</p>
-        <button className="btn btn-dark booking-full" onClick={() => setSent(false)}>Close</button>
+        <h3>✅ {t('contactSuccessTitle')}</h3>
+        <p className="muted" style={{ marginTop: 8, marginBottom: 18 }}>
+          {t('contactSuccessDesc')}
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {user && (
+            <Link to="/dashboard" className="btn btn-primary" onClick={() => setSent(false)}>
+              {t('dashboard')}
+            </Link>
+          )}
+          <Link to="/notifications" className="btn btn-outline" onClick={() => setSent(false)}>
+            {t('notifications')}
+          </Link>
+          <button type="button" className="btn btn-outline" onClick={() => setSent(false)}>
+            {t('contactClose')}
+          </button>
+        </div>
       </Modal>
     </>
   );
