@@ -1,4 +1,4 @@
-﻿import { Routes, Route } from 'react-router-dom';
+import { Routes, Route } from 'react-router-dom';
 import Header from './components/layout/Header/Header.jsx';
 import Footer from './components/layout/Footer/Footer.jsx';
 import ChatWidget from './components/chat/ChatWidget.jsx';
@@ -18,6 +18,8 @@ import Auth from './pages/Auth/Auth.jsx';
 import Dashboard from './pages/Dashboard/Dashboard.jsx';
 import Complaints from './pages/Complaints/Complaints.jsx';
 import LostFound from './pages/LostFound/LostFound.jsx';
+import Notifications from './pages/Notifications/Notifications.jsx';
+import WalkIn from './pages/WalkIn/WalkIn.jsx';
 import './App.css';
 
 export default function App() {
@@ -26,24 +28,26 @@ export default function App() {
       <Header />
       <main>
         <Routes>
-          {/* PUBLIC ROUTES (Anyone can access) */}
+          {/* PUBLIC & PASSENGER ROUTES */}
           <Route path="/" element={<Home />} />
           <Route path="/schedules" element={<Schedules />} />
           <Route path="/routes" element={<RoutesPage />} />
           <Route path="/announcements" element={<Announcements />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="/about" element={<About />} />
           <Route path="/contact" element={<Contact />} />
+          <Route path="/services" element={<Services />} />
+          <Route path="/booking" element={<Booking />} />
+          <Route path="/walk-in" element={<WalkIn />} />
+          <Route path="/complaints" element={<Complaints />} />
+          <Route path="/lost-found" element={<LostFound />} />
           <Route path="/auth" element={<Auth />} />
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/admin" element={<Admin />} />
 
-          {/* PROTECTED ROUTES (Must be logged in) */}
+          {/* ACCOUNT DASHBOARD */}
           <Route element={<ProtectedRoute />}>
-            <Route path="/booking" element={<Booking />} />
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/services" element={<Services />} />
-            <Route path="/complaints" element={<Complaints />} />
-            <Route path="/lost-found" element={<LostFound />} />
           </Route>
         </Routes>
       </main>
@@ -52,4 +56,3 @@ export default function App() {
     </>
   );
 }
-

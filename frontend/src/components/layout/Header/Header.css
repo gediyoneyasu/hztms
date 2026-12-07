@@ -1,9 +1,9 @@
-﻿/* 1. Dark Blue-Gray Background */
+/* 1. Dark Blue-Gray Background */
 .site-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: #2c3e50; 
+  background: #2c3e50;
   color: #ffffff;
   transition: 0.3s;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
@@ -17,38 +17,50 @@
 .hd {
   display: flex;
   align-items: center;
-  justify-content: space-between; 
-  height: 74px;
-  max-width: 1300px; 
+  justify-content: space-between;
+  min-height: 74px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 0 20px;
-  gap: 40px; 
+  padding: 0 18px;
+  gap: 16px;
 }
 
 /* 3. Brand */
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   text-decoration: none;
-  flex-shrink: 0; 
+  flex-shrink: 0;
+  min-width: 0;
 }
 
 .logo {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--primary);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  overflow: hidden;
   display: grid;
   place-items: center;
-  font-size: 22px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
 }
 
 .brand-text {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  min-width: 0;
 }
 
 .brand b {
@@ -64,6 +76,9 @@
   font-weight: 500;
   color: #94a3b8;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
   margin-top: 2px;
 }
 
@@ -71,11 +86,12 @@
 .acts {
   display: flex;
   align-items: center;
-  gap: 4px; 
-  flex-shrink: 0; 
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .ibtn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -83,56 +99,130 @@
   background: transparent;
   border: 1px solid transparent;
   color: #cbd5e1;
-  padding: 8px 10px; 
+  padding: 8px 10px;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s ease;
   text-decoration: none;
+  white-space: nowrap;
 }
 
-.ibtn:hover {
-  background: rgba(255, 255, 255, 0.1);
+.ibtn:hover,
+.ibtn.active-act {
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
 }
 
-/* --- Search Dropdown Box (Does not push icons) --- */
-.search-wrapper {
-  position: relative;
+.notif-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  border: 1.5px solid #2c3e50;
+}
+
+/* --- Full-Length Expandable Search Bar --- */
+.full-search-bar {
+  background: #1e293b;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 12px 20px;
+  animation: slideSearchDown 0.18s ease-out;
+}
+
+@keyframes slideSearchDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.full-search-inner {
+  max-width: 1320px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
-}
-
-.search-dropdown {
-  position: absolute;
-  top: 140%;
-  right: 0; /* Aligns to the right side under the icon */
+  gap: 10px;
   background: #ffffff;
-  padding: 8px;
-  border-radius: 8px;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.2);
-  z-index: 1000;
-  border: 1px solid var(--border);
-  width: 250px;
+  border-radius: 12px;
+  padding: 6px 8px 6px 14px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
 }
 
-.header-search-input {
+.full-search-icon {
+  font-size: 16px;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.full-search-input {
+  flex: 1;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 15px;
+  color: #0f172a;
+  padding: 8px 4px;
+}
+
+.full-search-input::placeholder {
+  color: #94a3b8;
+}
+
+.full-search-submit {
+  background: linear-gradient(135deg, #f4a261, #e76f51);
+  color: #ffffff;
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 18px;
+  font-weight: 700;
   font-size: 14px;
-  outline: none;
-  background: var(--bg);
-  color: var(--fg);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: filter 0.2s;
 }
 
-.header-search-input:focus {
-  border-color: var(--accent);
+.full-search-submit:hover {
+  filter: brightness(1.06);
 }
 
-/* --- Language Dropdown (Same as Services) --- */
+.full-search-close {
+  background: #f1f5f9;
+  color: #475569;
+  border: 0;
+  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.full-search-close:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* --- Language Dropdown --- */
 .dd {
   position: relative;
   display: flex;
@@ -160,12 +250,12 @@
 .dd .menu {
   display: none;
   position: absolute;
-  top: 140%;
+  top: 130%;
   left: 0;
-  min-width: 140px;
+  min-width: 150px;
   background: #fff;
-  border-radius: 8px;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
   padding: 6px;
   z-index: 1000;
   border: 1px solid var(--border);
@@ -173,7 +263,7 @@
 
 .dd .menu.r {
   left: auto;
-  right: 0; 
+  right: 0;
 }
 
 .dd.open .menu {
@@ -201,10 +291,10 @@
 
 /* --- Book Now Button --- */
 .hd .btn-primary {
-  padding: 10px 20px;
+  padding: 9px 18px;
   border-radius: 50px;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   background: linear-gradient(135deg, #f4a261, #e76f51);
   color: #fff;
   border: none;
@@ -213,7 +303,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 8px;
+  margin-left: 6px;
+  white-space: nowrap;
 }
 
 .hd .btn-primary:hover {
@@ -224,12 +315,55 @@
 
 .ham {
   display: none;
-  font-size: 24px;
+  font-size: 22px;
 }
 
-/* 6. Mobile Responsive */
-@media (max-width: 1000px) {
-  nav.main, .hide-m { display: none !important; }
-  .ham { display: inline-flex; }
-  .hd { gap: 10px; }
+/* Tablet & Small Desktop */
+@media (max-width: 1180px) {
+  .brand small {
+    max-width: 140px;
+  }
+  .hd {
+    gap: 10px;
+    padding: 0 14px;
+  }
+}
+
+/* Mobile & Tablet Responsive */
+@media (max-width: 1024px) {
+  .hide-m {
+    display: none !important;
+  }
+  .ham {
+    display: inline-flex;
+  }
+  .hd {
+    height: 68px;
+    min-height: 68px;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 560px) {
+  .brand small {
+    display: none;
+  }
+  .brand b {
+    font-size: 18px;
+  }
+  .logo {
+    width: 36px;
+    height: 36px;
+  }
+  .ibtn {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+  .full-search-bar {
+    padding: 10px 12px;
+  }
+  .full-search-submit {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
 }

@@ -1,4 +1,4 @@
-﻿.route-card {
+.route-card {
   padding: 0 0 24px;
   display: flex;
   flex-direction: column;
@@ -47,4 +47,17 @@
   font-size: 18px;
   font-weight: 800;
   color: var(--accent);
+}
+
+@media (max-width: 520px) {
+  .route-card .eyebrow,
+  .route-card h3,
+  .route-card .meta,
+  .route-card .route-foot {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+  .route-card h3 {
+    font-size: 19px;
+  }
 }

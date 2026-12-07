@@ -1,23 +1,38 @@
-﻿.dash-header { 
+.dash-header { 
   display: flex; justify-content: space-between; align-items: center; 
   margin-bottom: 30px; border-bottom: 1px solid var(--border); padding-bottom: 20px; 
 }
 .dash-header h1 { font-size: 32px; }
 
 .dash-tabs {
-  display: flex; gap: 10px; margin-bottom: 30px; background: var(--bg); padding: 6px; border-radius: 12px; width: fit-content;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 28px;
+  background: var(--bg);
+  padding: 6px;
+  border-radius: 12px;
+  width: 100%;
+  max-width: fit-content;
 }
 .dash-tabs button {
-  background: transparent; border: 0; padding: 10px 20px; border-radius: 8px; cursor: pointer;
-  font-weight: 600; color: var(--mfg); transition: 0.2s; font-size: 15px;
+  background: transparent; border: 0; padding: 10px 16px; border-radius: 8px; cursor: pointer;
+  font-weight: 600; color: var(--mfg); transition: 0.2s; font-size: 14px;
 }
 .dash-tabs button:hover { background: rgba(0,0,0,0.05); }
 .dash-tabs button.active { background: var(--primary); color: #fff; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
 
-.tab-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.tab-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 .tab-header h2 { font-size: 22px; color: var(--primary); }
 
-.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 24px; }
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; }
+
+@media (max-width: 640px) {
+  .dash-header h1 { font-size: 24px; }
+  .dash-tabs { max-width: 100%; }
+  .dash-tabs button { flex: 1 1 auto; text-align: center; padding: 9px 12px; font-size: 13px; }
+  .dash-ticket-card { padding: 18px; }
+}
 
 .dash-ticket-card { padding: 24px; display: flex; flex-direction: column; gap: 8px; }
 .dash-ticket-card p { font-size: 14px; margin: 0; color: var(--mfg); }

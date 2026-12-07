@@ -1,7 +1,7 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
-import { API_URL, FALLBACK_IMAGE } from '../../../utils/constants.js';
+import { API_URL, FALLBACK_IMAGE, resolveImageUrl } from '../../../utils/constants.js';
 import './PopularRoutes.css';
 
 export default function PopularRoutes() {
@@ -11,7 +11,11 @@ export default function PopularRoutes() {
   useEffect(() => {
     fetch(`${API_URL}/routes`)
       .then((res) => res.json())
-      .then((data) => setRoutes(Array.isArray(data) ? data.slice(0, 3) : []))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : [];
+        const popular = list.filter((r) => r.isPopular !== false);
+        setRoutes((popular.length > 0 ? popular : list).slice(0, 6));
+      })
       .catch(() => setRoutes([]));
   }, []);
 
@@ -27,27 +31,52 @@ export default function PopularRoutes() {
         </div>
 
         <div className="popular-grid">
-          {routes.map((r) => (
-            <article key={r._id || r.to} className="card rc lift">
-              <Link to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`} className="im">
-                <span className="tag">{r.frequency || 'Daily'}</span>
-                <img src={r.image || FALLBACK_IMAGE} alt={r.to} />
-              </Link>
-              <div className="bd">
-                <h3>{lang === 'am' && r.from_am ? r.from_am : (r.from || 'Hossana')} → {lang === 'am' && r.to_am ? r.to_am : r.to}</h3>
-                <div className="meta">
-                  <span>🕒 {r.duration}</span>
-                  <span>🚌 {lang === 'am' && r.frequency_am ? r.frequency_am : r.frequency}</span>
+          {routes.map((r) => {
+            const fromText = lang === 'am' && r.from_am ? r.from_am : r.from || 'Hossana';
+            const toText = lang === 'am' && r.to_am ? r.to_am : r.to;
+            const freqText = lang === 'am' && r.frequency_am ? r.frequency_am : r.frequency;
+            const descText = lang === 'am' ? (r.description_am || r.description_en) : r.description_en;
+
+            return (
+              <article key={r._id || r.to} className="card rc lift">
+                <Link
+                  to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`}
+                  className="im"
+                >
+                  <span className="tag">{freqText || t('popDaily')}</span>
+                  <img
+                    src={resolveImageUrl(r.image) || FALLBACK_IMAGE}
+                    alt={toText}
+                    onError={(e) => { e.currentTarget.src = FALLBACK_IMAGE; }}
+                  />
+                </Link>
+                <div className="bd">
+                  <h3>
+                    {fromText} → {toText}
+                  </h3>
+                  {descText && (
+                    <p className="muted" style={{ fontSize: '13px', marginBottom: '10px', lineHeight: 1.5 }}>
+                      {descText}
+                    </p>
+                  )}
+                  <div className="meta">
+                    <span>🕒 {r.duration}</span>
+                    {r.distance && <span>📍 {r.distance}</span>}
+                    <span>🚌 {freqText}</span>
+                  </div>
+                  <div className="rc-foot">
+                    <span className="price">ETB {r.price}</span>
+                    <Link
+                      to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`}
+                      className="btn btn-primary"
+                    >
+                      {t('bookBtn')}
+                    </Link>
+                  </div>
                 </div>
-                <div className="rc-foot">
-                  <span className="price">ETB {r.price}</span>
-                  <Link to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`} className="btn btn-primary">
-                    {t('bookBtn')}
-                  </Link>
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>

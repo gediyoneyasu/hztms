@@ -1,7 +1,7 @@
-﻿.drawer {
+.drawer {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 80;
   display: none;
 }
 
@@ -12,7 +12,7 @@
 .drawer .ov {
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(0 0 0 / 0.55);
 }
 
 .drawer .pn {
@@ -20,24 +20,84 @@
   right: 0;
   top: 0;
   bottom: 0;
-  width: min(320px, 85vw);
-  background: var(--primary);
-  color: var(--pfg);
-  padding: 20px;
+  width: min(330px, 88vw);
+  background: #1e293b;
+  color: #ffffff;
+  padding: 18px 18px 28px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   overflow-y: auto;
 }
 
-.drawer .pn > a {
-  padding: 10px;
-  border-radius: 8px;
-  font-size: 15px;
+.drawer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.drawer .pn > a:hover {
+.drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drawer-logo-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  background: #ffffff;
+}
+
+.drawer-top b {
+  font-size: 18px;
+}
+
+.drawer-close {
+  background: rgba(255, 255, 255, 0.1);
+  border: 0;
+  color: #fff;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.drawer .pn > a,
+.drawer-logout {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  color: #e2e8f0;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.drawer .pn > a:hover,
+.drawer-logout:hover {
   background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
+
+.drawer-badge {
+  background: #ef4444;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
 }
 
 /* Mobile Services Dropdown */
@@ -52,8 +112,8 @@
   align-items: center;
   background: none;
   border: 0;
-  color: inherit;
-  padding: 10px;
+  color: #e2e8f0;
+  padding: 10px 12px;
   border-radius: 8px;
   font-size: 15px;
   cursor: pointer;
@@ -84,22 +144,55 @@
 }
 
 .drawer-dd.open .drawer-menu {
-  display: flex; /* Pushes content down */
+  display: flex;
 }
 
 .drawer-menu a {
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 14px;
-  opacity: 0.9;
+  color: #cbd5e1;
+  text-decoration: none;
 }
 
 .drawer-menu a:hover {
   background: rgb(255 255 255 / 0.1);
-  opacity: 1;
+  color: #fff;
+}
+
+.drawer-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 8px 0;
+}
+
+.drawer-lang {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.drawer-lang button {
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.drawer-lang button.active {
+  background: var(--accent);
+  color: #0f172a;
+  border-color: var(--accent);
 }
 
 .drawer-book {
   margin-top: 14px;
   justify-content: center;
+  background: linear-gradient(135deg, #f4a261, #e76f51);
+  color: #fff !important;
 }

@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #f8fafc;
   --fg: #0f172a;
   --card: #ffffff;
@@ -11,6 +11,11 @@
   --accent-hover: #e76f51;
   --border: #e2e8f0;
   --radius: 16px;
+}
+
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 body {
@@ -101,7 +106,24 @@ section.s {
 .grid {
   display: grid;
   gap: 24px;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
+@media (max-width: 640px) {
+  .wrap {
+    padding: 0 14px;
+  }
+  section.s {
+    padding: 36px 0;
+  }
+  .banner {
+    padding: 40px 14px;
+    border-radius: 0 0 18px 18px;
+    margin-bottom: 24px;
+  }
+  .sh h2 {
+    font-size: 24px;
+  }
 }
 
 .meta {
