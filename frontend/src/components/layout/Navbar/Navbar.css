@@ -1,27 +1,26 @@
 .main-nav {
   display: flex;
   align-items: center;
-  justify-content: center; 
-  flex: 1; 
-  gap: 4px;
+  justify-content: center;
+  gap: 2px;
 }
 
 .main-nav a,
 .main-nav .dd > button {
-  padding: 8px 16px;
+  padding: 7px 12px;
   border-radius: 8px;
   background: transparent;
   border: 0;
   cursor: pointer;
   font-weight: 600;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13.5px;
   font-family: inherit;
   color: #cbd5e1;
   transition: all 0.2s ease;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .main-nav a:hover,

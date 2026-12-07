@@ -14,7 +14,7 @@
 }
 
 html, body {
-  overflow-x: hidden;
+  overflow-x: clip;
   max-width: 100%;
 }
 
@@ -22,122 +22,121 @@ body {
   font-family: 'Inter', system-ui, sans-serif;
   background: var(--bg);
   color: var(--fg);
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1, h2, h3, h4, .display {
   font-family: 'Plus Jakarta Sans', sans-serif;
   color: var(--primary);
-  letter-spacing: -0.5px;
+  letter-spacing: -0.4px;
 }
 
 .wrap {
-  max-width: 1100px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 0 20px;
 }
 
 section.s {
-  padding: 60px 0;
+  padding: clamp(32px, 5vw, 56px) 0;
 }
 
-/* Page Banners (Routes, Schedules, etc.) */
+/* Modern Page Banners */
 .banner {
-  background: #1e293b; /* Dark header for contrast */
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
   color: #ffffff;
-  padding: 60px 0;
+  padding: clamp(32px, 5vw, 52px) 16px;
   text-align: center;
   border-radius: 0 0 24px 24px;
-  margin-bottom: 40px;
+  margin-bottom: clamp(22px, 4vw, 36px);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
 }
 
 .banner h1 {
-  font-size: clamp(32px, 5vw, 48px);
+  font-size: clamp(22px, 3.6vw, 36px);
   color: #ffffff;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .banner p {
   color: #cbd5e1;
-  max-width: 600px;
+  max-width: 580px;
   margin: 0 auto;
-  font-size: 16px;
+  font-size: clamp(13px, 1.5vw, 15px);
 }
 
 /* Modern Cards */
 .card {
   background: var(--card);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(226, 232, 240, 0.9);
   border-radius: var(--radius);
   overflow: hidden;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
 }
 
 .card:hover, .lift:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 30px rgba(0,0,0,0.06);
+  transform: translateY(-3px);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.08);
   border-color: #cbd5e1;
 }
 
-/* Page Headers */
+/* Centered Section Headers */
 .sh {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: clamp(24px, 4vw, 36px);
 }
 
 .sh h2 {
-  font-size: 32px;
-  margin-top: 8px;
+  font-size: clamp(21px, 2.8vw, 28px);
+  margin-top: 6px;
 }
 
 .eyebrow {
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 
 /* Modern Grid */
 .grid {
   display: grid;
-  gap: 24px;
-  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
 }
 
 @media (max-width: 640px) {
+  body {
+    font-size: 13.5px;
+  }
   .wrap {
     padding: 0 14px;
   }
-  section.s {
-    padding: 36px 0;
-  }
   .banner {
-    padding: 40px 14px;
     border-radius: 0 0 18px 18px;
-    margin-bottom: 24px;
-  }
-  .sh h2 {
-    font-size: 24px;
   }
 }
 
 .meta {
   display: flex;
-  gap: 12px;
-  font-size: 13px;
+  gap: 10px;
+  font-size: 12.5px;
   color: var(--mfg);
-  margin: 12px 0;
+  margin: 10px 0;
+  flex-wrap: wrap;
 }
 
 .price {
   font-weight: 800;
   color: var(--primary);
-  font-size: 18px;
+  font-size: 16px;
 }
 
 /* Modern Buttons */
@@ -145,24 +144,24 @@ section.s {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px 24px;
-  border-radius: 50px; /* Pill shape */
-  font-size: 14px;
+  gap: 7px;
+  padding: 10px 20px;
+  border-radius: 50px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: all 0.25s ease;
   border: none;
   text-decoration: none;
 }
 
 .btn-primary {
-  background: #1e293b;
+  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
   color: #fff;
 }
 
 .btn-primary:hover {
-  background: #0f172a;
+  filter: brightness(1.1);
   transform: translateY(-2px);
 }
 

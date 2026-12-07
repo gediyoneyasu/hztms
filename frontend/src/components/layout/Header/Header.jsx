@@ -13,7 +13,6 @@ export default function Header() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [langOpen, setLangOpen] = useState(false);
   const langRef = useRef(null);
@@ -44,12 +43,6 @@ export default function Header() {
   }, [fetchUnreadCount, location.pathname]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 10);
-    window.addEventListener('scroll', onScroll);
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
     const handleClickOutside = (e) => {
       if (langRef.current && !langRef.current.contains(e.target)) setLangOpen(false);
     };
@@ -78,7 +71,7 @@ export default function Header() {
 
   return (
     <>
-      <header className={`site-header ${scrolled ? 'scrolled' : ''}`}>
+      <header className="site-header">
         <div className="hd">
           {/* 1. Brand Area */}
           <Link to="/" className="brand">
@@ -192,6 +185,7 @@ export default function Header() {
           </div>
         )}
       </header>
+      <div className="site-header-spacer" aria-hidden="true" />
 
       <Drawer
         open={drawerOpen}

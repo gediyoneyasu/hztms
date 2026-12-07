@@ -1,5 +1,6 @@
 .notif-page {
-  max-width: 960px;
+  max-width: 920px;
+  margin: 0 auto;
 }
 
 .notif-login-hint {

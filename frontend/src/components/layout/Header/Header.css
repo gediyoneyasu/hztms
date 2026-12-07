@@ -1,28 +1,31 @@
-/* 1. Dark Blue-Gray Background */
+/* 1. Fixed Header (Pinned at top, does not move up when scrolling on any page) */
 .site-header {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 50;
+  left: 0;
+  right: 0;
+  width: 100%;
+  z-index: 60;
   background: #2c3e50;
   color: #ffffff;
-  transition: 0.3s;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.14);
 }
 
-.site-header.scrolled {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+.site-header-spacer {
+  height: 70px;
 }
 
-/* 2. Structure */
+/* 2. Centered Structure on PC */
 .hd {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 74px;
-  max-width: 1360px;
+  justify-content: center;
+  min-height: 70px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 0 18px;
-  gap: 16px;
+  padding: 0 20px;
+  gap: 20px;
 }
 
 /* 3. Brand */
@@ -72,13 +75,13 @@
 }
 
 .brand small {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   color: #94a3b8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 210px;
+  max-width: 175px;
   margin-top: 2px;
 }
 
@@ -153,7 +156,7 @@
 }
 
 .full-search-inner {
-  max-width: 1320px;
+  max-width: 1100px;
   margin: 0 auto;
   display: flex;
   align-items: center;
@@ -321,10 +324,10 @@
 /* Tablet & Small Desktop */
 @media (max-width: 1180px) {
   .brand small {
-    max-width: 140px;
+    max-width: 130px;
   }
   .hd {
-    gap: 10px;
+    gap: 12px;
     padding: 0 14px;
   }
 }
@@ -338,9 +341,13 @@
     display: inline-flex;
   }
   .hd {
-    height: 68px;
-    min-height: 68px;
+    justify-content: space-between;
+    height: 66px;
+    min-height: 66px;
     gap: 8px;
+  }
+  .site-header-spacer {
+    height: 66px;
   }
 }
 

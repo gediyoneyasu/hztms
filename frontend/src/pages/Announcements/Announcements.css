@@ -1,4 +1,4 @@
-﻿.ann-card {
+.ann-card {
   padding: 0 0 24px;
   display: flex;
   flex-direction: column;
@@ -20,12 +20,13 @@
 }
 
 .ann-card h3 {
-  font-size: 20px;
-  margin: 12px 24px 8px;
+  font-size: 17.5px;
+  margin: 10px 20px 6px;
 }
 
 .ann-card p {
-  line-height: 1.6;
+  line-height: 1.55;
+  font-size: 13.5px;
   color: var(--mfg);
   flex: 1;
   white-space: pre-wrap;
