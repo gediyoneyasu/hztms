@@ -1,0 +1,10 @@
+* [33mde0fcab[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m)[m Update HZTMS frontend and backend features
+[31m|[m * [33me1654d9[m[33m ([m[1;31morigin/main[m[33m)[m Update HZTMS frontend and backend features
+[31m|[m[31m/[m  
+* [33m679794a[m Fixed Lost & Found, Admin dashboard, and user ticket verification
+* [33md9135b7[m Fix: updated hero code
+[32m|[m * [33mf612cbf[m[33m ([m[1;31morigin/feature/eyuel-admin[m[33m, [m[1;32mfeature/eyuel-admin[m[33m)[m feat: modernized hero slider, glassmorphism CSS, and fixed layouts
+[32m|[m[32m/[m  
+* [33m9cf3e5d[m Fix: Fixed vercel.json encoding
+* [33m5b2dd91[m Fix: Added missing CSS files for Vercel build
+* [33m2fd6b53[m Saved: Admin login fixed, Lost/Found, Complaints, Phase 1-3
