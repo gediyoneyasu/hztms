@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import { LOGO_URL } from '../../../utils/constants.js';
+import { LOGO_URL, getDashboardPathByRole } from '../../../utils/constants.js';
 import './Drawer.css';
 
 export default function Drawer({ open, onClose, unreadCount = 0 }) {
@@ -58,10 +58,9 @@ export default function Drawer({ open, onClose, unreadCount = 0 }) {
 
         {user ? (
           <>
-            <Link to="/dashboard" onClick={onClose}>👤 {t('dashboard')} ({user.name.split(' ')[0]})</Link>
-            {user.role === 'Admin' && (
-              <Link to="/admin" onClick={onClose}>🛡️ {t('adminTitle')}</Link>
-            )}
+            <Link to={getDashboardPathByRole(user.role)} onClick={onClose}>
+              👤 {t('dashboard')} ({user.name.split(' ')[0]} · {user.role})
+            </Link>
             <button type="button" className="drawer-logout" onClick={handleLogout}>
               🚪 {t('logout')}
             </button>

@@ -1,14 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { API_URL } from '../../utils/constants.js';
+import { validateBookingInput, isValidTravelDate } from '../../utils/validators.js';
 import './Booking.css';
 
 export default function Booking() {
   const { t, lang } = useLanguage();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   const STEPS = lang === 'am'
@@ -180,6 +182,10 @@ export default function Booking() {
   const searchBuses = (e) => {
     e.preventDefault();
     setError('');
+    if (!isValidTravelDate(search.date)) {
+      setError(lang === 'am' ? 'እባክዎ ትክክለኛ የዛሬ ወይም የወደፊት ቀን ይምረጡ።' : 'Please select a valid today or future travel date.');
+      return;
+    }
     const f = (search.from || '').trim().toLowerCase();
     const dest = (search.to || '').trim().toLowerCase();
 
@@ -196,6 +202,10 @@ export default function Booking() {
 
   const chooseBus = (b) => {
     if (b.status === 'Full') return;
+    if (!user || !user.token) {
+      navigate(`/auth?redirect=${encodeURIComponent(`/booking?scheduleId=${b._id}`)}`);
+      return;
+    }
     setBus(b);
     setSelectedSeats([]);
     setStep(2);
@@ -212,6 +222,10 @@ export default function Booking() {
 
   const submitPassenger = (e) => {
     e.preventDefault();
+    if (!user || !user.token) {
+      setError(lang === 'am' ? 'ቦታ ለማስያዝ መጀመሪያ ይግቡ።' : 'Please sign in before making a booking.');
+      return;
+    }
     if (selectedSeats.length !== Number(search.passengers)) {
       setError(
         lang === 'am'
@@ -220,11 +234,27 @@ export default function Booking() {
       );
       return;
     }
+    const valErrors = validateBookingInput({
+      passengerName: passenger.name,
+      phone: passenger.phone,
+      travelDate: search.date,
+      scheduleId: bus?._id,
+      seats: selectedSeats.length,
+    });
+    const firstErr = Object.values(valErrors)[0];
+    if (firstErr) {
+      setError(firstErr);
+      return;
+    }
     setError('');
     setStep(4);
   };
 
   const payAndConfirm = async () => {
+    if (!user || !user.token) {
+      navigate(`/auth?redirect=${encodeURIComponent('/booking')}`);
+      return;
+    }
     setSubmitting(true);
     setError('');
     try {
@@ -234,12 +264,15 @@ export default function Booking() {
 
       const res = await fetch(`${API_URL}/bookings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify({
           scheduleId: bus._id,
-          userEmail: user?.email || 'guest@example.com',
-          passengerName: passenger.name,
-          phone: passenger.phone,
+          userEmail: user.email,
+          passengerName: passenger.name.trim(),
+          phone: passenger.phone.trim(),
           seats: Number(search.passengers),
           seatLabels: chosenLabels,
           paymentMethod: payment,
@@ -296,6 +329,17 @@ export default function Booking() {
       </div>
 
       <div className="wrap s">
+        {!user && (
+          <div className="card" style={{ padding: '16px 20px', marginBottom: 20, background: '#fffbeb', borderColor: '#fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <b>{lang === 'am' ? 'ቦታ ለማስያዝ መግባት ያስፈልጋል' : 'Sign In Required Before Booking'}</b>
+              <p className="muted" style={{ fontSize: 13 }}>
+                {lang === 'am' ? 'ቲኬት ለማስያዝ እባክዎ ይመዝገቡ ወይም ይግቡ።' : 'Authenticated users only. Sign up or sign in to reserve seats.'}
+              </p>
+            </div>
+            <Link to="/auth?redirect=%2Fbooking" className="btn btn-primary">{t('login')}</Link>
+          </div>
+        )}
         <ol className="steps">
           {STEPS.map((label, i) => (
             <li key={label} className={i === step ? 'on' : i < step ? 'done' : ''}>

@@ -53,3 +53,20 @@ export function resolveImageUrl(rawUrl) {
 }
 
 export const ROUTE_OPTIONS = ['Hossana', 'Addis Ababa', 'Hawassa', 'Wolkite', 'Butajira'];
+
+export function getDashboardPathByRole(role) {
+  switch (role) {
+    case 'Admin':
+      return '/admin';
+    case 'Driver':
+      return '/driver-dashboard';
+    case 'LostFoundOfficer':
+      return '/lost-found-dashboard';
+    case 'TicketOfficer':
+      return '/ticket-officer-dashboard';
+    case 'ComplaintOfficer':
+      return '/complaint-officer-dashboard';
+    default:
+      return '/dashboard';
+  }
+}

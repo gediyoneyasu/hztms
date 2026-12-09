@@ -1,11 +1,14 @@
 const Schedule = require('../models/Schedule');
 const ScheduleDocument = require('../models/ScheduleDocument');
+const User = require('../models/User');
 const { notifyAllUsers } = require('../services/notificationService');
 
 const getSchedules = async (req, res) => {
   try {
     const { from, to, q } = req.query;
-    const schedules = await Schedule.find().sort({ createdAt: -1 });
+    const schedules = await Schedule.find()
+      .populate('assignedDriverId', 'name phone licenseNumber email')
+      .sort({ createdAt: -1 });
     let filtered = schedules;
 
     if (from) {
@@ -25,7 +28,7 @@ const getSchedules = async (req, res) => {
     if (q) {
       const term = q.trim().toLowerCase();
       filtered = filtered.filter((s) =>
-        [s.busId, s.from, s.from_am, s.to, s.to_am, s.busType, s.departure]
+        [s.busId, s.from, s.from_am, s.to, s.to_am, s.busType, s.departure, s.assignedDriverName]
           .filter(Boolean)
           .some((v) => v.toLowerCase().includes(term))
       );
@@ -39,7 +42,18 @@ const getSchedules = async (req, res) => {
 
 const createSchedule = async (req, res) => {
   try {
-    const schedule = await Schedule.create(req.body);
+    const payload = { ...req.body };
+    if (payload.assignedDriverId) {
+      const driver = await User.findById(payload.assignedDriverId).select('name phone');
+      if (driver) {
+        payload.assignedDriverName = driver.name;
+        payload.assignedDriverPhone = driver.phone || '';
+      }
+    } else {
+      delete payload.assignedDriverId;
+    }
+
+    const schedule = await Schedule.create(payload);
     await notifyAllUsers({
       type: 'schedule',
       title_en: `New Schedule: ${schedule.from || 'Hossana'} → ${schedule.to} (${schedule.departure})`,
@@ -58,7 +72,15 @@ const createSchedule = async (req, res) => {
 
 const updateSchedule = async (req, res) => {
   try {
-    const updated = await Schedule.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const payload = { ...req.body };
+    if (payload.assignedDriverId) {
+      const driver = await User.findById(payload.assignedDriverId).select('name phone');
+      if (driver) {
+        payload.assignedDriverName = driver.name;
+        payload.assignedDriverPhone = driver.phone || '';
+      }
+    }
+    const updated = await Schedule.findByIdAndUpdate(req.params.id, payload, { new: true });
     if (!updated) return res.status(404).json({ message: 'Schedule not found' });
     res.json(updated);
   } catch (e) {
@@ -79,7 +101,19 @@ const updateScheduleStatus = async (req, res) => {
   try {
     const s = await Schedule.findById(req.params.id);
     if (!s) return res.status(404).json({ message: 'Schedule not found' });
-    s.status = req.body.status;
+    if (req.body.status !== undefined) s.status = req.body.status;
+    if (req.body.assignedDriverId !== undefined) {
+      if (req.body.assignedDriverId) {
+        const driver = await User.findById(req.body.assignedDriverId).select('name phone');
+        s.assignedDriverId = req.body.assignedDriverId;
+        s.assignedDriverName = driver?.name || '';
+        s.assignedDriverPhone = driver?.phone || '';
+      } else {
+        s.assignedDriverId = undefined;
+        s.assignedDriverName = '';
+        s.assignedDriverPhone = '';
+      }
+    }
     res.json(await s.save());
   } catch (e) {
     res.status(500).json({ message: e.message });

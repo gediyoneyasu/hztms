@@ -11,14 +11,23 @@ const foundItemSchema = new mongoose.Schema({
   foundLocation_am: { type: String, default: '' },
   busPlate: { type: String, default: '' },
   foundBy: { type: String, required: true },
+  userEmail: { type: String, default: '' },
   contactPhone: { type: String, required: true },
   imageUrl: { type: String, default: '' },
-  postedByRole: { type: String, enum: ['User', 'Admin'], default: 'User' },
+  postedByRole: { type: String, enum: ['User', 'Driver', 'LostFoundOfficer', 'Admin'], default: 'User' },
+  assignedOfficerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  assignedOfficerName: { type: String, default: '' },
+  matchedLostItemId: { type: mongoose.Schema.Types.ObjectId, ref: 'LostItem' },
   claimedBy: { type: String, default: '' },
   claimPhone: { type: String, default: '' },
   claimNote: { type: String, default: '' },
+  verificationNote: { type: String, default: '' },
   isPublished: { type: Boolean, default: false },
-  status: { type: String, enum: ['Reported', 'Published', 'Claim Pending', 'Returned', 'Rejected', 'Unclaimed'], default: 'Reported' }
+  status: {
+    type: String,
+    enum: ['Reported', 'Published', 'Under Verification', 'Matched', 'Claim Pending', 'Returned', 'Closed', 'Rejected', 'Unclaimed'],
+    default: 'Reported'
+  }
 }, { timestamps: true });
 
 module.exports = mongoose.model('FoundItem', foundItemSchema);

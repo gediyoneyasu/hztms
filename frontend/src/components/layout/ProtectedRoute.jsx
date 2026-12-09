@@ -1,14 +1,14 @@
-﻿import { Navigate, Outlet } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function ProtectedRoute() {
-  // Check if the user is logged in
-  const user = localStorage.getItem('hztms-user');
+  const { user } = useAuth();
+  const location = useLocation();
 
-  // If no user, redirect to login page
-  if (!user) {
-    return <Navigate to="/auth" replace />;
+  if (!user || !user.token) {
+    const redirect = encodeURIComponent(`${location.pathname}${location.search}`);
+    return <Navigate to={`/auth?redirect=${redirect}`} replace />;
   }
 
-  // If logged in, render the child route
   return <Outlet />;
 }

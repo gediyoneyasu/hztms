@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { API_URL, LOGO_URL } from '../../utils/constants.js';
+import { validateBookingInput, isValidLettersName } from '../../utils/validators.js';
 import './WalkIn.css';
 
 export default function WalkIn() {
@@ -74,30 +75,45 @@ export default function WalkIn() {
   const issueTicket = async (e) => {
     e.preventDefault();
     setError('');
-    if (!selectedSchedule) {
-      setError(lang === 'am' ? 'እባክዎ መርሃ ግብር ይምረጡ።' : 'Please select a schedule.');
+    if (!user || !user.token) {
+      setError('Authentication required. Please sign in as a Ticket Officer or Admin.');
       return;
     }
-    if (selectedSeats.length === 0) {
-      setError(lang === 'am' ? 'እባክዎ ቢያንስ አንድ መቀመጫ ይምረጡ።' : 'Please select at least one seat.');
+    const errors = validateBookingInput({
+      passengerName,
+      phone,
+      travelDate,
+      scheduleId: selectedSchedule?._id,
+      seats: selectedSeats.length,
+    });
+    if (!isValidLettersName(servedBy)) {
+      errors.servedBy = 'Ticket Officer name must contain letters only.';
+    }
+    const firstErr = Object.values(errors)[0];
+    if (firstErr) {
+      setError(firstErr);
       return;
     }
+
     setSubmitting(true);
     try {
       const res = await fetch(`${API_URL}/bookings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify({
           scheduleId: selectedSchedule._id,
-          passengerName,
-          phone,
+          passengerName: passengerName.trim(),
+          phone: phone.trim(),
           userEmail: passengerEmail.trim() || 'walkin@hztms.et',
           seats: selectedSeats.length,
           seatLabels: selectedSeats,
           travelDate,
           paymentMethod,
           bookingType: 'Walk-in',
-          servedBy,
+          servedBy: servedBy.trim(),
         }),
       });
       const data = await res.json();

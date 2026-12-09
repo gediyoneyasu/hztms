@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { API_URL, resolveImageUrl } from '../../utils/constants.js';
@@ -10,6 +10,8 @@ import './LostFound.css';
 export default function LostFound() {
   const { user } = useAuth();
   const { t, lang } = useLanguage();
+  const navigate = useNavigate();
+  const isLoggedIn = Boolean(user?.token);
   const [searchParams] = useSearchParams();
   const initialTab = ['view', 'lost', 'found'].includes(searchParams.get('tab'))
     ? searchParams.get('tab')
@@ -71,11 +73,14 @@ export default function LostFound() {
 
       const res = await fetch(`${API_URL}/lost-found/lost`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify({
           ...lostForm,
           bookingId: ticketId.trim().toUpperCase() || 'DIRECT-REPORT',
-          userEmail: user?.email || 'guest@example.com',
+          userEmail: user.email,
           imageUrl,
         }),
       });
@@ -109,10 +114,13 @@ export default function LostFound() {
 
       const res = await fetch(`${API_URL}/lost-found/found`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify({
           ...foundForm,
-          userEmail: user?.email || 'guest@example.com',
+          userEmail: user.email,
           imageUrl,
         }),
       });
@@ -141,7 +149,10 @@ export default function LostFound() {
     try {
       const res = await fetch(`${API_URL}/lost-found/found/${claimItem._id}/claim`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify(claimForm),
       });
       if (!res.ok) throw new Error('Claim submission failed');
@@ -196,7 +207,21 @@ export default function LostFound() {
       {error && <div className="alert-error">{error}</div>}
       {successMsg && <div className="alert-success">✅ {successMsg}</div>}
 
-      {tab === 'lost' && (
+      {tab === 'lost' && !isLoggedIn && (
+        <div className="card" style={{ padding: 32, textAlign: 'center', maxWidth: 540, margin: '20px auto' }}>
+          <h3>🔒 {lang === 'am' ? 'መግባት ያስፈልጋል' : 'Sign In Required'}</h3>
+          <p className="muted" style={{ margin: '10px 0 20px' }}>
+            {lang === 'am'
+              ? 'የጠፋ እቃ ሪፖርት ለማቅረብ እባክዎ በቅድሚያ ይግቡ ወይም እንደ ተሳፋሪ ይመዝገቡ።'
+              : 'Please sign in or register as a passenger to report a lost item.'}
+          </p>
+          <Link to="/auth?redirect=/lost-found?tab=lost" className="btn btn-primary">
+            {lang === 'am' ? 'ይግቡ / ይመዝገቡ' : 'Sign In / Register'}
+          </Link>
+        </div>
+      )}
+
+      {tab === 'lost' && isLoggedIn && (
         <form className="card register-form" onSubmit={submitLostItem}>
           <h3 className="form-section-title">{t('lfTabLost')}</h3>
           <div className="form-grid">
@@ -282,7 +307,21 @@ export default function LostFound() {
         </form>
       )}
 
-      {tab === 'found' && (
+      {tab === 'found' && !isLoggedIn && (
+        <div className="card" style={{ padding: 32, textAlign: 'center', maxWidth: 540, margin: '20px auto' }}>
+          <h3>🔒 {lang === 'am' ? 'መግባት ያስፈልጋል' : 'Sign In Required'}</h3>
+          <p className="muted" style={{ margin: '10px 0 20px' }}>
+            {lang === 'am'
+              ? 'የተገኘ እቃ ሪፖርት ለማቅረብ እባክዎ በቅድሚያ ይግቡ ወይም እንደ ተሳፋሪ ይመዝገቡ።'
+              : 'Please sign in or register as a passenger to submit a found item report.'}
+          </p>
+          <Link to="/auth?redirect=/lost-found?tab=found" className="btn btn-primary">
+            {lang === 'am' ? 'ይግቡ / ይመዝገቡ' : 'Sign In / Register'}
+          </Link>
+        </div>
+      )}
+
+      {tab === 'found' && isLoggedIn && (
         <form className="card register-form" onSubmit={submitFoundItem}>
           <h3 className="form-section-title">{t('lfTabFound')}</h3>
           <p className="muted" style={{ marginBottom: '15px' }}>
@@ -413,14 +452,22 @@ export default function LostFound() {
                       type="button"
                       className="btn btn-outline"
                       style={{ width: '100%', marginTop: '14px' }}
-                      onClick={() => setClaimItem(item)}
+                      onClick={() => {
+                        if (!isLoggedIn) {
+                          navigate('/auth?redirect=/lost-found?tab=view');
+                          return;
+                        }
+                        setClaimItem(item);
+                      }}
                       disabled={item.status === 'Returned'}
                     >
                       {item.status === 'Returned'
                         ? (lang === 'am' ? 'ተመልሷል' : 'Returned')
                         : item.status === 'Claim Pending'
                           ? (lang === 'am' ? 'ጥያቄ በመጠባበቅ ላይ' : 'Claim Pending')
-                          : t('lfClaimBtn')}
+                          : !isLoggedIn
+                            ? `🔒 ${lang === 'am' ? 'ለመጠየቅ ይግቡ' : 'Sign In to Claim'}`
+                            : t('lfClaimBtn')}
                     </button>
                   </div>
                 </div>

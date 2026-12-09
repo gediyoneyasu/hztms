@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
 import { useAuth } from '../../../context/AuthContext.jsx';
-import { API_URL, LOGO_URL } from '../../../utils/constants.js';
+import { API_URL, LOGO_URL, getDashboardPathByRole } from '../../../utils/constants.js';
 import Navbar from '../Navbar/Navbar.jsx';
 import Drawer from '../Drawer/Drawer.jsx';
 import './Header.css';
@@ -66,7 +66,7 @@ export default function Header() {
     const q = searchQuery.trim();
     if (!q) return;
     setSearchOpen(false);
-    navigate(`/booking?q=${encodeURIComponent(q)}`);
+    navigate(user?.token ? `/booking?q=${encodeURIComponent(q)}` : `/routes?q=${encodeURIComponent(q)}`);
   };
 
   return (
@@ -130,7 +130,7 @@ export default function Header() {
 
             {user ? (
               <Link
-                to={user.role === 'Admin' ? '/admin' : '/dashboard'}
+                to={getDashboardPathByRole(user.role)}
                 className="ibtn hide-m user-pill"
                 style={{ fontWeight: 'bold' }}
               >

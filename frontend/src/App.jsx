@@ -3,6 +3,7 @@ import Header from './components/layout/Header/Header.jsx';
 import Footer from './components/layout/Footer/Footer.jsx';
 import ChatWidget from './components/chat/ChatWidget.jsx';
 import ProtectedRoute from './components/layout/ProtectedRoute.jsx';
+import RoleRoute from './components/layout/RoleRoute.jsx';
 
 import Home from './pages/Home/Home.jsx';
 import Schedules from './pages/Schedules/Schedules.jsx';
@@ -15,7 +16,13 @@ import Booking from './pages/Booking/Booking.jsx';
 import Admin from './pages/Admin/Admin.jsx';
 import AdminLogin from './pages/AdminLogin/AdminLogin.jsx';
 import Auth from './pages/Auth/Auth.jsx';
+import VerifyAccount from './pages/Auth/VerifyAccount.jsx';
+import DriverRegister from './pages/Auth/DriverRegister.jsx';
 import Dashboard from './pages/Dashboard/Dashboard.jsx';
+import DriverDashboard from './pages/Dashboards/DriverDashboard.jsx';
+import LostFoundOfficerDashboard from './pages/Dashboards/LostFoundOfficerDashboard.jsx';
+import TicketOfficerDashboard from './pages/Dashboards/TicketOfficerDashboard.jsx';
+import ComplaintOfficerDashboard from './pages/Dashboards/ComplaintOfficerDashboard.jsx';
 import Complaints from './pages/Complaints/Complaints.jsx';
 import LostFound from './pages/LostFound/LostFound.jsx';
 import Notifications from './pages/Notifications/Notifications.jsx';
@@ -28,7 +35,7 @@ export default function App() {
       <Header />
       <main>
         <Routes>
-          {/* PUBLIC & PASSENGER ROUTES */}
+          {/* PUBLIC ROUTES */}
           <Route path="/" element={<Home />} />
           <Route path="/schedules" element={<Schedules />} />
           <Route path="/routes" element={<RoutesPage />} />
@@ -37,17 +44,39 @@ export default function App() {
           <Route path="/about" element={<About />} />
           <Route path="/contact" element={<Contact />} />
           <Route path="/services" element={<Services />} />
-          <Route path="/booking" element={<Booking />} />
-          <Route path="/walk-in" element={<WalkIn />} />
           <Route path="/complaints" element={<Complaints />} />
           <Route path="/lost-found" element={<LostFound />} />
           <Route path="/auth" element={<Auth />} />
+          <Route path="/verify-account/:token" element={<VerifyAccount />} />
+          <Route path="/driver-register/:token" element={<DriverRegister />} />
           <Route path="/admin-login" element={<AdminLogin />} />
-          <Route path="/admin" element={<Admin />} />
 
-          {/* ACCOUNT DASHBOARD */}
+          {/* AUTHENTICATION REQUIRED FOR BOOKING */}
           <Route element={<ProtectedRoute />}>
+            <Route path="/booking" element={<Booking />} />
+          </Route>
+
+          {/* ROLE-BASED PROTECTED DASHBOARDS */}
+          <Route element={<RoleRoute allowedRoles={['Passenger', 'Admin']} />}>
             <Route path="/dashboard" element={<Dashboard />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['Driver']} />}>
+            <Route path="/driver-dashboard" element={<DriverDashboard />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['LostFoundOfficer']} />}>
+            <Route path="/lost-found-dashboard" element={<LostFoundOfficerDashboard />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['TicketOfficer']} />}>
+            <Route path="/ticket-officer-dashboard" element={<TicketOfficerDashboard />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['ComplaintOfficer']} />}>
+            <Route path="/complaint-officer-dashboard" element={<ComplaintOfficerDashboard />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['TicketOfficer', 'Admin']} />}>
+            <Route path="/walk-in" element={<WalkIn />} />
+          </Route>
+          <Route element={<RoleRoute allowedRoles={['Admin']} />}>
+            <Route path="/admin" element={<Admin />} />
           </Route>
         </Routes>
       </main>

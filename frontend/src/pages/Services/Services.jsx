@@ -1,9 +1,12 @@
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import './Services.css';
 
 export default function Services() {
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
+  const isLoggedIn = Boolean(user?.token);
 
   const services = [
     {
@@ -47,6 +50,19 @@ export default function Services() {
       </div>
 
       <section className="s wrap">
+        {!isLoggedIn && (
+          <div className="card" style={{ padding: '16px 20px', marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, background: '#fffbeb', borderColor: '#fde68a' }}>
+            <div style={{ fontSize: 14, color: '#92400e', fontWeight: 600 }}>
+              🔒 {lang === 'am'
+                ? 'አገልግሎቶችን በመመልከት ላይ ነዎት — ቲኬት ለማስያዝ ወይም ከአገልግሎቶች ጋር ለመገናኘት እባክዎ በቅድሚያ ይግቡ ወይም እንደ ተሳፋሪ ይመዝገቡ።'
+                : 'You can browse our services below. Please sign in or create a passenger account to book tickets or interact with services.'}
+            </div>
+            <Link to="/auth?redirect=/services" className="btn btn-primary" style={{ padding: '8px 16px', fontSize: 13 }}>
+              {lang === 'am' ? 'ይግቡ / ይመዝገቡ' : 'Sign In / Register'}
+            </Link>
+          </div>
+        )}
+
         <div className="grid">
           {services.map((s) => (
             <article key={s.to} className="card lift svc-card">
@@ -55,20 +71,29 @@ export default function Services() {
               <p className="muted" style={{ flex: 1, marginBottom: 16 }}>{s.body}</p>
               {s.extraLinks && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center', marginBottom: 14 }}>
-                  {s.extraLinks.map((lnk) => (
-                    <Link
-                      key={lnk.to}
-                      to={lnk.to}
-                      className="btn btn-outline"
-                      style={{ padding: '6px 12px', fontSize: 12 }}
-                    >
-                      {lnk.label}
-                    </Link>
-                  ))}
+                  {s.extraLinks.map((lnk) => {
+                    const isReadOnlyView = lnk.to.includes('tab=view');
+                    const dest = isLoggedIn || isReadOnlyView ? lnk.to : `/auth?redirect=${encodeURIComponent(lnk.to)}`;
+                    return (
+                      <Link
+                        key={lnk.to}
+                        to={dest}
+                        className="btn btn-outline"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                      >
+                        {!isLoggedIn && !isReadOnlyView ? `🔒 ${lnk.label}` : lnk.label}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
-              <Link to={s.to} className="btn btn-primary">
-                {t('svcOpenBtn')} →
+              <Link
+                to={isLoggedIn ? s.to : s.to === '/lost-found' ? '/lost-found?tab=view' : `/auth?redirect=${encodeURIComponent(s.to)}`}
+                className="btn btn-primary"
+              >
+                {isLoggedIn || s.to === '/lost-found'
+                  ? `${t('svcOpenBtn')} →`
+                  : `🔒 ${lang === 'am' ? 'ለመጠቀም ይግቡ' : 'Sign In to Access'} →`}
               </Link>
             </article>
           ))}
@@ -80,8 +105,8 @@ export default function Services() {
             <h2 style={{ margin: '6px 0' }}>{t('walkTitle')}</h2>
             <p className="muted" style={{ maxWidth: 660 }}>{t('walkSub')}</p>
           </div>
-          <Link to="/walk-in" className="btn btn-primary">
-            🚶 {t('walkIn')} →
+          <Link to={isLoggedIn ? '/walk-in' : '/auth?redirect=/walk-in'} className="btn btn-primary">
+            {isLoggedIn ? `🚶 ${t('walkIn')} →` : `🔒 ${lang === 'am' ? 'ለመጠቀም ይግቡ' : 'Sign In to Access'} →`}
           </Link>
         </div>
       </section>

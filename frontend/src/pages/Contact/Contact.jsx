@@ -59,6 +59,19 @@ export default function Contact() {
       </div>
 
       <section className="s wrap contact">
+        {!user?.token ? (
+          <div className="card" style={{ padding: 32, textAlign: 'center', maxWidth: 540, margin: '0 auto' }}>
+            <h3>🔒 {lang === 'am' ? 'መልእክት ለመላክ ይግቡ' : 'Sign In Required to Send a Message'}</h3>
+            <p className="muted" style={{ margin: '10px 0 20px' }}>
+              {lang === 'am'
+                ? 'ለአስተዳዳሪው መልእክት ለመላክ እና ምላሾችን በመለያዎ ለመከታተል እባክዎ ይግቡ።'
+                : 'Please sign in or register as a passenger to send messages and track responses in your account.'}
+            </p>
+            <Link to="/auth?redirect=/contact" className="btn btn-primary">
+              {lang === 'am' ? 'ይግቡ / ይመዝገቡ' : 'Sign In / Register'}
+            </Link>
+          </div>
+        ) : (
         <form className="form card contact-form" onSubmit={submit}>
           <Field
             label={t('contactName')}
@@ -98,6 +111,7 @@ export default function Contact() {
             {sending ? (lang === 'am' ? 'በመላክ ላይ...' : 'Sending...') : t('contactSubmit')}
           </button>
         </form>
+        )}
       </section>
 
       <Modal open={sent} onClose={() => setSent(false)}>

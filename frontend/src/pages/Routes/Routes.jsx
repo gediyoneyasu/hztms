@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { API_URL, FALLBACK_IMAGE, resolveImageUrl } from '../../utils/constants.js';
 import './Routes.css';
 
 export default function RoutesPage() {
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const initialQ = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQ);
@@ -78,10 +80,12 @@ export default function RoutesPage() {
                   <div className="route-foot">
                     <span className="price">{r.price} ETB</span>
                     <Link
-                      to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`}
+                      to={user?.token
+                        ? `/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`
+                        : `/auth?redirect=${encodeURIComponent(`/booking?from=${r.from || 'Hossana'}&to=${r.to}`)}`}
                       className="btn btn-primary"
                     >
-                      {t('bookBtn')}
+                      {user?.token ? t('bookBtn') : `🔒 ${lang === 'am' ? 'ለማስያዝ ይግቡ' : 'Sign In to Book'}`}
                     </Link>
                   </div>
                 </div>

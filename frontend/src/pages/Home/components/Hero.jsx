@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
 import { API_URL, FALLBACK_IMAGE, resolveImageUrl } from '../../../utils/constants.js';
 import './Hero.css';
 
@@ -25,6 +26,7 @@ const FALLBACK_SLIDES = [
 export default function Hero() {
   const navigate = useNavigate();
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
 
   const [allSchedules, setAllSchedules] = useState([]);
   const [siteContent, setSiteContent] = useState(null);
@@ -109,6 +111,10 @@ export default function Hero() {
 
   const handleSearch = (e) => {
     e.preventDefault();
+    if (!user?.token) {
+      navigate(trip.to ? `/routes?q=${encodeURIComponent(trip.to)}` : '/routes');
+      return;
+    }
     if (!trip.from || !trip.to) {
       navigate('/booking');
       return;

@@ -63,11 +63,14 @@ export default function Complaints() {
 
       const res = await fetch(`${API_URL}/complaints`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.token}`,
+        },
         body: JSON.stringify({
           ...form,
           bookingId: ticketId,
-          userEmail: user?.email || 'guest@example.com',
+          userEmail: user.email,
           imageUrl,
         }),
       });
@@ -105,7 +108,19 @@ export default function Complaints() {
 
       {error && <div className="alert-error" style={{ marginBottom: '20px' }}>{error}</div>}
 
-      {step === 1 && (
+      {!user?.token ? (
+        <div className="verify-card" style={{ textAlign: 'center' }}>
+          <h3 style={{ marginBottom: '12px' }}>🔒 {lang === 'am' ? 'ቅሬታ ለማቅረብ መግባት ያስፈልጋል' : 'Sign In Required to Submit a Complaint'}</h3>
+          <p className="muted" style={{ marginBottom: '20px' }}>
+            {lang === 'am'
+              ? 'ቲኬትዎን ለማረጋገጥ እና ቅሬታ ለማስገባት እባክዎ በቅድሚያ ይግቡ ወይም እንደ ተሳፋሪ ይመዝገቡ።'
+              : 'You can view our complaint service here, but you must sign in or register as a passenger before verifying your ticket or submitting a complaint.'}
+          </p>
+          <Link to="/auth?redirect=/complaints" className="btn btn-primary">
+            {lang === 'am' ? 'ይግቡ / ይመዝገቡ' : 'Sign In / Register'}
+          </Link>
+        </div>
+      ) : step === 1 && (
         <div className="verify-card">
           <h3 style={{ marginBottom: '14px' }}>{t('cmpVerifyTitle')}</h3>
           <p className="muted" style={{ marginBottom: '20px' }}>{t('cmpVerifySub')}</p>
@@ -124,7 +139,7 @@ export default function Complaints() {
         </div>
       )}
 
-      {step === 2 && (
+      {user?.token && step === 2 && (
         <form className="card register-form" onSubmit={submitComplaint}>
           <h3 className="form-section-title">{t('cmpDetailsTitle')}</h3>
           <div className="form-grid">

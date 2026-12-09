@@ -50,6 +50,8 @@ app.use('/api/complaints', require('./routes/complaintRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
 app.use('/api/site-content', require('./routes/siteContentRoutes'));
 app.use('/api/chat', require('./routes/chatRoutes'));
+app.use('/api/admin', require('./routes/adminStaffRoutes'));
+app.use('/api/driver', require('./routes/driverRoutes'));
 
 const { errorHandler } = require('./middleware/errorHandler');
 app.use(errorHandler);

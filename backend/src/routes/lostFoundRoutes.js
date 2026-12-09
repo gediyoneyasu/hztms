@@ -12,16 +12,34 @@ const {
   updateFoundItemStatus,
   claimFoundItem,
   deleteFoundItem,
+  getLostFoundOfficerOverview,
+  matchLostAndFound,
+  communicateLostFound,
 } = require('../controllers/lostFoundController');
-const { admin, protect } = require('../middleware/authMiddleware');
+const { protect, authorize } = require('../middleware/authMiddleware');
 
-router.route('/lost').post(createLostItem).get(protect, admin, getLostItems);
-router.route('/lost/my/:email').get(getMyLostItems);
-router.route('/found').post(createFoundItem).get(getFoundItems);
-router.route('/found/:id/claim').post(claimFoundItem);
+router.route('/lost')
+  .post(protect, createLostItem)
+  .get(protect, authorize('Admin', 'LostFoundOfficer'), getLostItems);
 
-router.route('/admin/found').get(protect, admin, getAdminFoundItems).post(protect, admin, createFoundItem);
-router.route('/admin/found/:id').put(protect, admin, updateFoundItemStatus).delete(protect, admin, deleteFoundItem);
-router.route('/admin/lost/:id').put(protect, admin, updateLostItemStatus).delete(protect, admin, deleteLostItem);
+router.route('/lost/my/:email').get(protect, getMyLostItems);
+router.route('/found').post(protect, createFoundItem).get(getFoundItems);
+router.route('/found/:id/claim').post(protect, claimFoundItem);
+
+router.get('/officer/overview', protect, authorize('Admin', 'LostFoundOfficer'), getLostFoundOfficerOverview);
+router.post('/officer/match', protect, authorize('Admin', 'LostFoundOfficer'), matchLostAndFound);
+router.post('/officer/communicate', protect, authorize('Admin', 'LostFoundOfficer'), communicateLostFound);
+
+router.route('/admin/found')
+  .get(protect, authorize('Admin', 'LostFoundOfficer'), getAdminFoundItems)
+  .post(protect, authorize('Admin', 'LostFoundOfficer'), createFoundItem);
+
+router.route('/admin/found/:id')
+  .put(protect, authorize('Admin', 'LostFoundOfficer'), updateFoundItemStatus)
+  .delete(protect, authorize('Admin', 'LostFoundOfficer'), deleteFoundItem);
+
+router.route('/admin/lost/:id')
+  .put(protect, authorize('Admin', 'LostFoundOfficer'), updateLostItemStatus)
+  .delete(protect, authorize('Admin', 'LostFoundOfficer'), deleteLostItem);
 
 module.exports = router;

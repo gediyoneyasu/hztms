@@ -5,6 +5,11 @@ import { useLanguage } from '../../context/LanguageContext.jsx';
 import { API_URL, LOGO_URL, resolveImageUrl } from '../../utils/constants.js';
 import { uploadImage, uploadDocument } from '../../services/uploadService.js';
 import Modal from '../../components/ui/Modal/Modal.jsx';
+import DriverManagementPanel from './panels/DriverManagementPanel.jsx';
+import LostFoundOfficerPanel from './panels/LostFoundOfficerPanel.jsx';
+import TicketOfficerPanel from './panels/TicketOfficerPanel.jsx';
+import ComplaintOfficerPanel from './panels/ComplaintOfficerPanel.jsx';
+import EmailSettingsPanel from './panels/EmailSettingsPanel.jsx';
 import './Admin.css';
 
 export default function Admin() {
@@ -43,7 +48,7 @@ export default function Admin() {
 
   const [newSchedule, setNewSchedule] = useState({
     busId: '', from: 'Hossana', from_am: 'ሆሳና', to: '', to_am: '',
-    departure: '', arrival: '', busType: 'Standard', price: '', status: 'Available',
+    departure: '', arrival: '', busType: 'Standard', price: '', status: 'Available', assignedDriverId: '',
   });
   const [newSchedDoc, setNewSchedDoc] = useState({
     title_en: '', title_am: '', description_en: '', description_am: '',
@@ -55,18 +60,6 @@ export default function Admin() {
     title_en: '', title_am: '', date: '', body_en: '', body_am: '', image: '',
   });
   const [annImage, setAnnImage] = useState(null);
-
-  const [newFound, setNewFound] = useState({
-    itemName: '', itemName_am: '', category: '', description: '', description_am: '',
-    foundDate: '', foundLocation: '', foundLocation_am: '', busPlate: '',
-    foundBy: 'Station Office', contactPhone: '+251 46 000 0000', imageUrl: '',
-  });
-  const [foundImage, setFoundImage] = useState(null);
-
-  const [newLost, setNewLost] = useState({
-    itemName: '', itemName_am: '', category: '', description: '', description_am: '',
-    lostDate: '', lostLocation: '', lostLocation_am: '', contactPhone: '',
-  });
 
   // Hero Slide add state
   const [newSlide, setNewSlide] = useState({ url: '', caption_en: '', caption_am: '' });
@@ -245,7 +238,7 @@ export default function Admin() {
       });
       setNewSchedule({
         busId: '', from: 'Hossana', from_am: 'ሆሳና', to: '', to_am: '',
-        departure: '', arrival: '', busType: 'Standard', price: '', status: 'Available',
+        departure: '', arrival: '', busType: 'Standard', price: '', status: 'Available', assignedDriverId: '',
       });
       showSuccess('Schedule added!');
       fetchAll();
@@ -399,59 +392,6 @@ export default function Admin() {
     }
   };
 
-  // Found & Lost Items
-  const addAdminFoundItem = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      let imageUrl = newFound.imageUrl || '';
-      if (foundImage) imageUrl = await uploadImage(foundImage);
-      await adminFetch('/lost-found/admin/found', {
-        method: 'POST',
-        body: JSON.stringify({ ...newFound, imageUrl, postedByRole: 'Admin', isPublished: true, status: 'Published' }),
-      });
-      setNewFound({
-        itemName: '', itemName_am: '', category: '', description: '', description_am: '',
-        foundDate: '', foundLocation: '', foundLocation_am: '', busPlate: '',
-        foundBy: 'Station Office', contactPhone: '+251 46 000 0000', imageUrl: '',
-      });
-      setFoundImage(null);
-      e.target.reset();
-      showSuccess('Found item published to Lost & Found!');
-      fetchAll();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const addAdminLostItem = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await adminFetch('/lost-found/lost', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...newLost,
-          bookingId: 'ADMIN-ADDED',
-          userEmail: 'admin@hztms.com',
-        }),
-      });
-      setNewLost({
-        itemName: '', itemName_am: '', category: '', description: '', description_am: '',
-        lostDate: '', lostLocation: '', lostLocation_am: '', contactPhone: '',
-      });
-      e.target.reset();
-      showSuccess('Lost item added!');
-      fetchAll();
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
   // Reply modal submit (Contact message OR Complaint)
   const submitReply = async (e) => {
     e.preventDefault();
@@ -564,6 +504,18 @@ export default function Admin() {
         <button type="button" className={tab === 'bookings' ? 'active' : ''} onClick={() => selectTab('bookings')}>
           🎫 {t('tabBookings')}
         </button>
+        <button type="button" className={tab === 'drivers' ? 'active' : ''} onClick={() => selectTab('drivers')}>
+          🚌 {lang === 'am' ? 'የሹፌሮች አስተዳደር' : 'Driver Management'}
+        </button>
+        <button type="button" className={tab === 'ticketOfficers' ? 'active' : ''} onClick={() => selectTab('ticketOfficers')}>
+          🎟️ {lang === 'am' ? 'የቲኬት ኦፊሰሮች' : 'Ticket Officers'}
+        </button>
+        <button type="button" className={tab === 'lostFoundPanel' ? 'active' : ''} onClick={() => selectTab('lostFoundPanel')}>
+          🔍 {lang === 'am' ? 'የጠፋ እና የተገኘ እቃ' : 'Lost & Found Panel'}
+        </button>
+        <button type="button" className={tab === 'complaintsPanel' ? 'active' : ''} onClick={() => selectTab('complaintsPanel')}>
+          📝 {lang === 'am' ? 'ቅሬታዎች እና ኦፊሰሮች' : 'Complaints & Officers'}
+        </button>
         <button type="button" className={tab === 'users' ? 'active' : ''} onClick={() => selectTab('users')}>
           👥 {t('tabUsers')}
         </button>
@@ -571,7 +523,7 @@ export default function Admin() {
           🗺️ {t('tabRoutes')}
         </button>
         <button type="button" className={tab === 'schedules' ? 'active' : ''} onClick={() => selectTab('schedules')}>
-          🚌 {t('tabSchedules')}
+          📅 {t('tabSchedules')}
         </button>
         <button type="button" className={tab === 'announcements' ? 'active' : ''} onClick={() => selectTab('announcements')}>
           📢 {t('tabAnnouncements')}
@@ -582,14 +534,8 @@ export default function Admin() {
         <button type="button" className={tab === 'messages' ? 'active' : ''} onClick={() => selectTab('messages')}>
           ✉️ {t('tabMessages')}
         </button>
-        <button type="button" className={tab === 'complaints' ? 'active' : ''} onClick={() => selectTab('complaints')}>
-          📝 {t('tabComplaints')}
-        </button>
-        <button type="button" className={tab === 'lostItems' ? 'active' : ''} onClick={() => selectTab('lostItems')}>
-          🔍 {t('tabLostItems')}
-        </button>
-        <button type="button" className={tab === 'foundItems' ? 'active' : ''} onClick={() => selectTab('foundItems')}>
-          📦 {t('tabFoundItems')}
+        <button type="button" className={tab === 'emailSettings' ? 'active' : ''} onClick={() => selectTab('emailSettings')}>
+          📧 {lang === 'am' ? 'የGmail ቅንብሮች' : 'Gmail Settings'}
         </button>
 
         <Link to="/walk-in" className="admin-walkin-link">
@@ -647,11 +593,25 @@ export default function Admin() {
                   <small>{lang === 'am' ? 'መርሃ ግብሮች + ሰነዶች' : 'Schedules + Files'}</small>
                 </div>
               </div>
-              <div className="card kpi-card" onClick={() => selectTab('complaints')}>
+              <div className="card kpi-card" onClick={() => selectTab('drivers')}>
+                <span>🚌</span>
+                <div>
+                  <b>{usersList.filter((u) => u.role === 'Driver').length}</b>
+                  <small>{lang === 'am' ? 'ሹፌሮች' : 'Drivers'}</small>
+                </div>
+              </div>
+              <div className="card kpi-card" onClick={() => selectTab('ticketOfficers')}>
+                <span>🎟️</span>
+                <div>
+                  <b>{usersList.filter((u) => u.role === 'TicketOfficer').length}</b>
+                  <small>{lang === 'am' ? 'የቲኬት ኦፊሰሮች' : 'Ticket Officers'}</small>
+                </div>
+              </div>
+              <div className="card kpi-card" onClick={() => selectTab('complaintsPanel')}>
                 <span>📝</span>
                 <div>
-                  <b>{complaints.filter((c) => c.status === 'Pending').length}</b>
-                  <small>{lang === 'am' ? 'ክፍት ቅሬታዎች' : 'Open Complaints'}</small>
+                  <b>{complaints.filter((c) => ['New', 'Pending', 'Escalated'].includes(c.status)).length}</b>
+                  <small>{lang === 'am' ? 'ክፍት ቅሬታዎች' : 'Open / Escalated Complaints'}</small>
                 </div>
               </div>
               <div className="card kpi-card" onClick={() => selectTab('messages')}>
@@ -661,7 +621,7 @@ export default function Admin() {
                   <small>{lang === 'am' ? 'አዲስ የመገናኛ መልእክቶች' : 'Unread Contact Messages'}</small>
                 </div>
               </div>
-              <div className="card kpi-card" onClick={() => selectTab('foundItems')}>
+              <div className="card kpi-card" onClick={() => selectTab('lostFoundPanel')}>
                 <span>📦</span>
                 <div>
                   <b>{lostItems.length} / {foundItems.length}</b>
@@ -1091,6 +1051,15 @@ export default function Admin() {
                     <option value="Full">Full</option>
                   </select>
                 </div>
+                <div className="input-group">
+                  <label>Assign Driver (Optional)</label>
+                  <select className="field" value={newSchedule.assignedDriverId || ''} onChange={(e) => setNewSchedule({ ...newSchedule, assignedDriverId: e.target.value })}>
+                    <option value="">-- Unassigned --</option>
+                    {usersList.filter((u) => u.role === 'Driver' && u.status === 'Active').map((d) => (
+                      <option key={d._id} value={d._id}>{d.name} ({d.phone})</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <button className="btn btn-primary submit-btn" type="submit" disabled={saving}>
                 {t('addScheduleBtn')}
@@ -1497,221 +1466,50 @@ export default function Admin() {
           </div>
         )}
 
-        {/* COMPLAINTS TAB */}
-        {tab === 'complaints' && (
-          <div className="admin-section">
-            <h1>Manage Complaints</h1>
-            <div className="tw card" style={{ padding: 0 }}>
-              <table>
-                <thead><tr><th>ID</th><th>Ticket</th><th>Details</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {complaints.length === 0 ? (
-                    <tr><td colSpan="5">No complaints found.</td></tr>
-                  ) : (
-                    complaints.map((c) => (
-                      <tr key={c._id}>
-                        <td><b>{c.complaintId}</b><br /><small className="muted">{new Date(c.createdAt).toLocaleDateString()}</small></td>
-                        <td>{c.bookingId}<br /><small className="muted">{c.userEmail}</small></td>
-                        <td>
-                          <b>{c.category}:</b> {c.subject}
-                          <div style={{ fontSize: 12, color: 'var(--mfg)' }}>{c.description}</div>
-                          {c.adminResponse && <div className="admin-reply" style={{ marginTop: 6 }}><b>Response:</b> {c.adminResponse}</div>}
-                        </td>
-                        <td><span className={`st ${c.status.replace(' ', '-')}`}>{c.status}</span></td>
-                        <td>
-                          <select
-                            className="field"
-                            style={{ padding: '6px', fontSize: 12, width: 130, marginBottom: 6 }}
-                            value={c.status}
-                            onChange={(e) => {
-                              adminFetch(`/complaints/${c._id}`, {
-                                method: 'PUT',
-                                body: JSON.stringify({ status: e.target.value }),
-                              }).then(() => {
-                                showSuccess('Complaint status updated & user notified.');
-                                fetchAll();
-                              });
-                            }}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Under Review">Under Review</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Resolved">Resolved</option>
-                            <option value="Rejected">Rejected</option>
-                          </select>
-                          <br />
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            style={{ padding: '5px 10px', fontSize: 11 }}
-                            onClick={() => {
-                              setReplyModal({ kind: 'complaint', item: c });
-                              setReplyText(c.adminResponse || '');
-                            }}
-                          >
-                            Reply to User
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* DRIVER MANAGEMENT PANEL */}
+        {tab === 'drivers' && (
+          <DriverManagementPanel
+            token={user?.token}
+            schedules={schedules}
+            routes={routes}
+            onNotify={showSuccess}
+          />
         )}
 
-        {/* LOST ITEMS TAB */}
-        {tab === 'lostItems' && (
-          <div className="admin-section">
-            <h1>Manage Lost Items</h1>
-            <form className="admin-form register-form" onSubmit={addAdminLostItem}>
-              <h3 className="form-section-title">Add Lost Item (English & አማርኛ)</h3>
-              <div className="form-grid">
-                <div className="input-group"><label>Item Name (EN)</label><input className="field" value={newLost.itemName} onChange={(e) => setNewLost({ ...newLost, itemName: e.target.value })} required /></div>
-                <div className="input-group"><label>Item Name (AM)</label><input className="field" value={newLost.itemName_am} onChange={(e) => setNewLost({ ...newLost, itemName_am: e.target.value })} /></div>
-                <div className="input-group"><label>Category</label><input className="field" value={newLost.category} onChange={(e) => setNewLost({ ...newLost, category: e.target.value })} required /></div>
-                <div className="input-group"><label>Contact Phone</label><input className="field" value={newLost.contactPhone} onChange={(e) => setNewLost({ ...newLost, contactPhone: e.target.value })} required /></div>
-                <div className="input-group"><label>Date Lost</label><input type="date" className="field" value={newLost.lostDate} onChange={(e) => setNewLost({ ...newLost, lostDate: e.target.value })} required /></div>
-                <div className="input-group"><label>Location (EN)</label><input className="field" value={newLost.lostLocation} onChange={(e) => setNewLost({ ...newLost, lostLocation: e.target.value })} required /></div>
-                <div className="input-group" style={{ gridColumn: '1 / -1' }}><label>Description (EN)</label><textarea className="field" rows="2" value={newLost.description} onChange={(e) => setNewLost({ ...newLost, description: e.target.value })} required /></div>
-              </div>
-              <button className="btn btn-primary submit-btn" type="submit" disabled={saving}>Add Lost Item</button>
-            </form>
-
-            <div className="tw card" style={{ padding: 0 }}>
-              <table>
-                <thead><tr><th>Item</th><th>Ticket / User</th><th>Status</th><th>Action</th></tr></thead>
-                <tbody>
-                  {lostItems.length === 0 ? (
-                    <tr><td colSpan="4">No lost items reported.</td></tr>
-                  ) : (
-                    lostItems.map((l) => (
-                      <tr key={l._id}>
-                        <td>
-                          {l.imageUrl && <img src={resolveImageUrl(l.imageUrl)} alt="" className="admin-thumb" style={{ marginBottom: 4 }} />}
-                          <b>{l.itemName}</b><br /><small className="muted">{l.category} · {l.lostLocation}</small>
-                        </td>
-                        <td>{l.bookingId}<br /><small className="muted">{l.userEmail} · {l.contactPhone}</small></td>
-                        <td><span className={`st ${l.status.replace(' ', '-')}`}>{l.status}</span></td>
-                        <td>
-                          <select
-                            className="field"
-                            style={{ padding: '6px', fontSize: 12 }}
-                            value={l.status}
-                            onChange={(e) => {
-                              adminFetch(`/lost-found/admin/lost/${l._id}`, {
-                                method: 'PUT',
-                                body: JSON.stringify({ status: e.target.value }),
-                              }).then(() => {
-                                showSuccess('Lost item status updated & user notified.');
-                                fetchAll();
-                              });
-                            }}
-                          >
-                            <option value="Reported">Reported</option>
-                            <option value="Under Review">Under Review</option>
-                            <option value="Found">Found</option>
-                            <option value="Returned">Returned</option>
-                            <option value="Rejected">Rejected</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+        {/* TICKET OFFICER PANEL */}
+        {tab === 'ticketOfficers' && (
+          <TicketOfficerPanel
+            token={user?.token}
+            onNotify={showSuccess}
+          />
         )}
 
-        {/* FOUND ITEMS TAB (ADMIN CAN POST WITH IMAGE + EN/AM + PUBLISH PASSENGER REPORTS) */}
-        {tab === 'foundItems' && (
-          <div className="admin-section">
-            <h1>Found Items (Post & Review)</h1>
-            <form className="admin-form register-form" onSubmit={addAdminFoundItem}>
-              <h3 className="form-section-title">Post Found Item Directly (Image & Bilingual Details)</h3>
-              <div className="form-grid">
-                <div className="input-group"><label>Item Name (English)</label><input className="field" value={newFound.itemName} onChange={(e) => setNewFound({ ...newFound, itemName: e.target.value })} required /></div>
-                <div className="input-group"><label>Item Name (Amharic / አማርኛ)</label><input className="field" value={newFound.itemName_am} onChange={(e) => setNewFound({ ...newFound, itemName_am: e.target.value })} /></div>
-                <div className="input-group"><label>Category</label><input className="field" placeholder="e.g. Bag, Electronics, Documents" value={newFound.category} onChange={(e) => setNewFound({ ...newFound, category: e.target.value })} required /></div>
-                <div className="input-group"><label>Found Date</label><input type="date" className="field" value={newFound.foundDate} onChange={(e) => setNewFound({ ...newFound, foundDate: e.target.value })} required /></div>
-                <div className="input-group"><label>Found Location (English)</label><input className="field" placeholder="e.g. Gate 2 / Bus HZ-101" value={newFound.foundLocation} onChange={(e) => setNewFound({ ...newFound, foundLocation: e.target.value })} required /></div>
-                <div className="input-group"><label>Found Location (Amharic)</label><input className="field" placeholder="ለምሳሌ በር 2" value={newFound.foundLocation_am} onChange={(e) => setNewFound({ ...newFound, foundLocation_am: e.target.value })} /></div>
-                <div className="input-group"><label>Contact Phone</label><input className="field" value={newFound.contactPhone} onChange={(e) => setNewFound({ ...newFound, contactPhone: e.target.value })} required /></div>
-                <div className="input-group"><label>Upload Photo</label><input className="field" type="file" accept="image/*" onChange={(e) => setFoundImage(e.target.files?.[0] || null)} /></div>
-                <div className="input-group" style={{ gridColumn: '1 / -1' }}><label>Description (English)</label><textarea className="field" rows="2" value={newFound.description} onChange={(e) => setNewFound({ ...newFound, description: e.target.value })} required /></div>
-                <div className="input-group" style={{ gridColumn: '1 / -1' }}><label>Description (Amharic / አማርኛ)</label><textarea className="field" rows="2" value={newFound.description_am} onChange={(e) => setNewFound({ ...newFound, description_am: e.target.value })} /></div>
-              </div>
-              <button className="btn btn-primary submit-btn" type="submit" disabled={saving}>
-                {saving ? 'Publishing...' : '+ Post & Publish Found Item'}
-              </button>
-            </form>
+        {/* LOST & FOUND OFFICER PANEL */}
+        {(tab === 'lostFoundPanel' || tab === 'lostItems' || tab === 'foundItems') && (
+          <LostFoundOfficerPanel
+            token={user?.token}
+            lostItems={lostItems}
+            foundItems={foundItems}
+            onRefresh={fetchAll}
+            onNotify={showSuccess}
+          />
+        )}
 
-            <div className="tw card" style={{ padding: 0 }}>
-              <table>
-                <thead><tr><th>Photo / Item</th><th>Location & Claim Info</th><th>Status</th><th>Visibility</th></tr></thead>
-                <tbody>
-                  {foundItems.length === 0 ? (
-                    <tr><td colSpan="4">No found items reported.</td></tr>
-                  ) : (
-                    foundItems.map((f) => (
-                      <tr key={f._id}>
-                        <td>
-                          {f.imageUrl && <img src={resolveImageUrl(f.imageUrl)} alt="" className="admin-thumb" style={{ marginBottom: 6 }} />}
-                          <b>{f.itemName}</b> {f.itemName_am ? `(${f.itemName_am})` : ''}<br />
-                          <small className="muted">{f.category} · {f.description}</small>
-                        </td>
-                        <td>
-                          {f.foundLocation} ({f.foundDate})
-                          {f.claimedBy && (
-                            <div className="admin-reply" style={{ marginTop: 6 }}>
-                              Claimed by: <b>{f.claimedBy}</b> ({f.claimPhone}) — {f.claimNote}
-                            </div>
-                          )}
-                        </td>
-                        <td>
-                          <select
-                            className="field"
-                            style={{ padding: '6px', fontSize: 12 }}
-                            value={f.status}
-                            onChange={async (e) => {
-                              await adminFetch(`/lost-found/admin/found/${f._id}`, {
-                                method: 'PUT',
-                                body: JSON.stringify({ status: e.target.value }),
-                              });
-                              fetchAll();
-                            }}
-                          >
-                            <option value="Reported">Reported</option>
-                            <option value="Published">Published</option>
-                            <option value="Claim Pending">Claim Pending</option>
-                            <option value="Returned">Returned</option>
-                            <option value="Rejected">Rejected</option>
-                          </select>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`btn ${f.isPublished ? 'btn-outline' : 'btn-primary'}`}
-                            style={{ padding: '6px 12px', fontSize: 12, minWidth: 100 }}
-                            onClick={async () => {
-                              await adminFetch(`/lost-found/admin/found/${f._id}`, {
-                                method: 'PUT',
-                                body: JSON.stringify({ isPublished: !f.isPublished, status: !f.isPublished ? 'Published' : f.status }),
-                              });
-                              fetchAll();
-                            }}
-                          >
-                            {f.isPublished ? 'Unpublish' : 'Publish'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+        {/* COMPLAINT OFFICER & ADMIN COMPLAINT PANEL */}
+        {(tab === 'complaintsPanel' || tab === 'complaints') && (
+          <ComplaintOfficerPanel
+            token={user?.token}
+            complaints={complaints}
+            onRefresh={fetchAll}
+            onNotify={showSuccess}
+          />
+        )}
+
+        {/* GMAIL / EMAIL DELIVERY SETTINGS */}
+        {tab === 'emailSettings' && (
+          <div className="admin-section">
+            <h1>📧 {lang === 'am' ? 'የGmail እና የኢሜይል መላኪያ ቅንብሮች' : 'Gmail & Email Delivery Settings'}</h1>
+            <EmailSettingsPanel token={user?.token} onNotify={showSuccess} />
           </div>
         )}
       </main>

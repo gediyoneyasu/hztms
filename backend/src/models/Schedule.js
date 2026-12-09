@@ -12,6 +12,9 @@ const scheduleSchema = new mongoose.Schema({
   busType: { type: String, default: 'Standard' },
   totalSeats: { type: Number, default: 40 },
   price: { type: Number, required: true },
+  assignedDriverId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  assignedDriverName: { type: String, default: '' },
+  assignedDriverPhone: { type: String, default: '' },
   status: { type: String, enum: ['Boarding', 'Available', 'Full', 'Cancelled'], default: 'Available' }
 }, { timestamps: true });
 

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
+import { useAuth } from '../../../context/AuthContext.jsx';
 import { API_URL, FALLBACK_IMAGE, resolveImageUrl } from '../../../utils/constants.js';
 import './PopularRoutes.css';
 
 export default function PopularRoutes() {
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
   const [routes, setRoutes] = useState([]);
 
   useEffect(() => {
@@ -40,7 +42,9 @@ export default function PopularRoutes() {
             return (
               <article key={r._id || r.to} className="card rc lift">
                 <Link
-                  to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`}
+                  to={user?.token
+                    ? `/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`
+                    : `/auth?redirect=${encodeURIComponent(`/booking?from=${r.from || 'Hossana'}&to=${r.to}`)}`}
                   className="im"
                 >
                   <span className="tag">{freqText || t('popDaily')}</span>
@@ -67,10 +71,12 @@ export default function PopularRoutes() {
                   <div className="rc-foot">
                     <span className="price">ETB {r.price}</span>
                     <Link
-                      to={`/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`}
+                      to={user?.token
+                        ? `/booking?from=${encodeURIComponent(r.from || 'Hossana')}&to=${encodeURIComponent(r.to)}`
+                        : `/auth?redirect=${encodeURIComponent(`/booking?from=${r.from || 'Hossana'}&to=${r.to}`)}`}
                       className="btn btn-primary"
                     >
-                      {t('bookBtn')}
+                      {user?.token ? t('bookBtn') : `🔒 ${lang === 'am' ? 'ለማስያዝ ይግቡ' : 'Sign In to Book'}`}
                     </Link>
                   </div>
                 </div>

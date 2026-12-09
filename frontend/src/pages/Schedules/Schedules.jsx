@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import Chip from '../../components/ui/Chip/Chip.jsx';
 import Modal from '../../components/ui/Modal/Modal.jsx';
 import { API_URL, resolveImageUrl } from '../../utils/constants.js';
@@ -8,6 +9,7 @@ import './Schedules.css';
 
 export default function Schedules() {
   const { t, lang } = useLanguage();
+  const { user } = useAuth();
   const [filter, setFilter] = useState('ALL');
   const [query, setQuery] = useState('');
   const [schedules, setSchedules] = useState([]);
@@ -118,8 +120,13 @@ export default function Schedules() {
                           {r.status}
                         </button>
                       ) : (
-                        <Link to={`/booking?scheduleId=${r._id}`} className="btn btn-primary">
-                          {t('bookBtn')}
+                        <Link
+                          to={user?.token
+                            ? `/booking?scheduleId=${r._id}`
+                            : `/auth?redirect=${encodeURIComponent(`/booking?scheduleId=${r._id}`)}`}
+                          className="btn btn-primary"
+                        >
+                          {user?.token ? t('bookBtn') : `🔒 ${lang === 'am' ? 'ለማስያዝ ይግቡ' : 'Sign In to Book'}`}
                         </Link>
                       )}
                     </td>
