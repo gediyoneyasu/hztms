@@ -2,6 +2,7 @@ const Complaint = require('../models/Complaint');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { notifyAdmin, notifyUser } = require('../services/notificationService');
+const { logActivity } = require('../services/activityService');
 
 const generateComplaintId = () => 'CMP-' + Math.random().toString(36).substr(2, 6).toUpperCase();
 
@@ -224,6 +225,19 @@ const updateComplaint = async (req, res) => {
     });
 
     const updated = await complaint.save();
+    if (req.user) {
+      await logActivity({
+        userId: req.user._id,
+        userEmail: req.user.email,
+        userRole: req.user.role,
+        category: 'Complaint',
+        actionTitle_en: `Handled Complaint ${updated.complaintId}: ${updated.status}`,
+        actionTitle_am: `ቅሬታ ተስተናግዷል ${updated.complaintId}: ${updated.status}`,
+        details_en: `${updated.subject}${updated.adminResponse ? ` · Response: ${updated.adminResponse}` : ''}`,
+        status: updated.status,
+        relatedId: updated.complaintId,
+      });
+    }
 
     if (escalatedToAdmin) {
       await notifyAdmin({

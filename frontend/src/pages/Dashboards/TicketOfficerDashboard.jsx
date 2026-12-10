@@ -265,6 +265,22 @@ export default function TicketOfficerDashboard() {
     if (ok) setEditingTicket(null);
   };
 
+  const verifyChapaTicket = async (booking) => {
+    const ref = booking.paymentReference || booking.chapaReference;
+    if (!ref) return;
+    setErr('');
+    try {
+      const res = await authFetch(`/bookings/chapa/verify/${encodeURIComponent(ref)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || (am ? 'የቻፓ ማረጋገጫ አልተሳካም' : 'Chapa verification failed'));
+      showToast(data.message || (am ? 'የቻፓ ክፍያ ሁኔታ ተዘምኗል።' : 'Chapa payment status verified.'));
+      loadAll();
+      loadReport();
+    } catch (error) {
+      setErr(error.message);
+    }
+  };
+
   const sendSupport = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -489,7 +505,23 @@ export default function TicketOfficerDashboard() {
               {issuedTicket ? (
                 <div>
                   <div style={{ border: '2px dashed var(--border)', borderRadius: 12, padding: 18, marginBottom: 14 }}>
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        textAlign: 'center',
+                        fontWeight: 900,
+                        fontSize: 16,
+                        letterSpacing: '0.08em',
+                        marginBottom: 10,
+                        background: issuedTicket.paymentStatus === 'Paid' ? '#16a34a' : '#dc2626',
+                        color: '#ffffff',
+                      }}
+                    >
+                      {issuedTicket.paymentStatus === 'Paid' ? '✅ PAID' : '⚠️ UNPAID'}
+                    </div>
                     <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 8 }}>HZTMS OFFICIAL TICKET — {issuedTicket.ticketCode}</div>
+                    <p><b>{am ? 'የተፈጠረበት ቀን እና ሰዓት:' : 'Generated Date & Time:'}</b> {new Date(issuedTicket.createdAt || Date.now()).toLocaleString()}</p>
                     <p><b>{am ? 'ተሳፋሪ:' : 'Passenger:'}</b> {issuedTicket.passengerName} ({issuedTicket.phone})</p>
                     <p><b>{am ? 'መስመር:' : 'Route:'}</b> {routeName(issuedTicket.scheduleId)}</p>
                     <p><b>{am ? 'አውቶቡስ:' : 'Bus:'}</b> {issuedTicket.scheduleId?.busId} · {issuedTicket.scheduleId?.departure}</p>
@@ -547,13 +579,18 @@ export default function TicketOfficerDashboard() {
                 <tbody>
                   {filteredBookings.map((b) => (
                     <tr key={b._id}>
-                      <td><b>{b.ticketCode}</b></td>
+                      <td><b>{b.ticketCode || b.paymentReference || 'Pending Pay'}</b></td>
                       <td>{b.passengerName}<br /><small className="muted">{b.phone} · {b.userEmail}</small></td>
                       <td>{routeName(b.scheduleId)}<br /><small className="muted">{b.travelDate}</small></td>
                       <td>{b.seatLabels?.join(', ') || b.seats} ({b.bookingType})</td>
                       <td><span className={`st ${b.status}`}>{b.status}</span></td>
                       <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {b.status !== 'Confirmed' && (
+                        {b.paymentMethod === 'Chapa' && b.paymentStatus !== 'Paid' && b.paymentReference && (
+                          <button type="button" className="btn btn-primary" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => verifyChapaTicket(b)}>
+                            🔄 {am ? 'ቻፓ አረጋግጥ' : 'Verify Chapa'}
+                          </button>
+                        )}
+                        {b.status !== 'Confirmed' && !(b.paymentMethod === 'Chapa' && b.paymentStatus !== 'Paid') && (
                           <button type="button" className="btn btn-primary" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => updateTicket(b._id, { status: 'Confirmed' })}>{am ? 'አጽድቅ' : 'Confirm'}</button>
                         )}
                         <button
@@ -566,7 +603,7 @@ export default function TicketOfficerDashboard() {
                             passengerName: b.passengerName,
                             status: b.status || 'Pending',
                             paymentStatus: b.paymentStatus || 'Pending',
-                            paymentMethod: b.paymentMethod || 'Telebirr',
+                            paymentMethod: b.paymentMethod || 'Chapa',
                             paymentReference: b.paymentReference || '',
                             travelDate: b.travelDate || new Date().toISOString().slice(0, 10),
                             note: '',
@@ -577,7 +614,9 @@ export default function TicketOfficerDashboard() {
                         {b.status !== 'Cancelled' && (
                           <button type="button" className="btn btn-outline" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => updateTicket(b._id, { status: 'Cancelled' })}>{am ? 'ሰርዝ' : 'Cancel'}</button>
                         )}
-                        <button type="button" className="btn btn-outline" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => { setIssuedTicket(b); setTab('walkin'); }}>{am ? 'አትም' : 'Print'}</button>
+                        {b.ticketCode && (
+                          <button type="button" className="btn btn-outline" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => { setIssuedTicket(b); setTab('walkin'); }}>{am ? 'አትም' : 'Print'}</button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -607,18 +646,29 @@ export default function TicketOfficerDashboard() {
                   <tbody>
                     {bookings.map((b) => (
                       <tr key={b._id}>
-                        <td><b>{b.ticketCode}</b></td>
+                        <td><b>{b.ticketCode || b.paymentReference || 'Pending Pay'}</b></td>
                         <td>{b.passengerName}</td>
                         <td><b>ETB {b.totalPrice || 0}</b></td>
                         <td>{b.paymentMethod}</td>
                         <td>
-                          <select className="field" style={{ padding: 6, fontSize: 12 }} value={b.paymentStatus || 'Pending'} onChange={(e) => updateTicket(b._id, { paymentStatus: e.target.value })}>
-                            <option value="Pending">{am ? 'በመጠባበቅ ላይ' : 'Pending'}</option>
-                            <option value="Paid">{am ? 'ተከፍሏል' : 'Paid'}</option>
-                            <option value="Refunded">{am ? 'ተመላሽ ተደርጓል' : 'Refunded'}</option>
-                          </select>
+                          {b.paymentMethod === 'Chapa' && b.paymentStatus !== 'Paid' ? (
+                            <span className={`st ${b.paymentStatus === 'Failed' || b.paymentStatus === 'Cancelled' ? 'Cancelled' : 'Pending'}`}>
+                              {b.paymentStatus || 'Pending'} ({b.chapaStatus || 'PENDING'})
+                            </span>
+                          ) : (
+                            <select className="field" style={{ padding: 6, fontSize: 12 }} value={b.paymentStatus || 'Pending'} onChange={(e) => updateTicket(b._id, { paymentStatus: e.target.value })}>
+                              <option value="Pending">{am ? 'በመጠባበቅ ላይ' : 'Pending'}</option>
+                              <option value="Paid">{am ? 'ተከፍሏል' : 'Paid'}</option>
+                              <option value="Refunded">{am ? 'ተመላሽ ተደርጓል' : 'Refunded'}</option>
+                            </select>
+                          )}
                         </td>
-                        <td>
+                        <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {b.paymentMethod === 'Chapa' && b.paymentStatus !== 'Paid' && b.paymentReference && (
+                            <button type="button" className="btn btn-primary" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => verifyChapaTicket(b)}>
+                              🔄 {am ? 'ቻፓ አረጋግጥ' : 'Verify Chapa'}
+                            </button>
+                          )}
                           <button type="button" className="btn btn-outline" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => setReceiptTicket(b)}>
                             {am ? 'ደረሰኝ' : 'Receipt'}
                           </button>
@@ -634,7 +684,7 @@ export default function TicketOfficerDashboard() {
               <div className="card role-card">
                 <h3>🧾 {am ? 'የክፍያ ደረሰኝ' : 'Payment Receipt'}</h3>
                 <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 18, marginBottom: 14 }}>
-                  <p><b>{am ? 'ደረሰኝ ለ:' : 'Receipt For:'}</b> {receiptTicket.ticketCode}</p>
+                  <p><b>{am ? 'ደረሰኝ ለ:' : 'Receipt For:'}</b> {receiptTicket.ticketCode || receiptTicket.paymentReference || receiptTicket._id}</p>
                   <p><b>{am ? 'ተሳፋሪ:' : 'Passenger:'}</b> {receiptTicket.passengerName} ({receiptTicket.phone})</p>
                   <p><b>{am ? 'ዘዴ:' : 'Method:'}</b> {receiptTicket.paymentMethod}</p>
                   <p><b>{am ? 'ሁኔታ:' : 'Status:'}</b> {receiptTicket.paymentStatus || 'Pending'}</p>

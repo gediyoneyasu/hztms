@@ -21,3 +21,24 @@ export function createBooking(payload) {
 export function getBookings() {
   return request('/bookings', { headers: getAuthHeaders() });
 }
+
+export function initializeChapaPayment(payload) {
+  return request('/bookings/chapa/initialize', {
+    method: 'POST',
+    headers: getAuthHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyChapaPayment(paymentReference) {
+  return request(`/bookings/chapa/verify/${encodeURIComponent(paymentReference)}`, {
+    headers: getAuthHeaders(),
+  });
+}
+
+export function cancelChapaPayment(paymentReference) {
+  return request(`/bookings/chapa/cancel/${encodeURIComponent(paymentReference)}`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+}

@@ -2,8 +2,10 @@ const mongoose = require('mongoose');
 
 const lostItemSchema = new mongoose.Schema({
   bookingId: { type: String, default: 'DIRECT-REPORT' },
+  transactionId: { type: String, default: '' },
   reporterName: { type: String, default: '' },
   reporterRole: { type: String, default: 'Passenger' },
+  reportCategory: { type: String, enum: ['Passenger', 'Guest', 'Employee'], default: 'Passenger' },
   itemName: { type: String, required: true },
   itemName_am: { type: String, default: '' },
   category: { type: String, required: true },

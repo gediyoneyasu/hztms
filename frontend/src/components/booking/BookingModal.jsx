@@ -5,7 +5,7 @@ import Modal from '../ui/Modal/Modal.jsx';
 import Field from '../ui/Field/Field.jsx';
 import Ticket from './Ticket.jsx';
 import Toast from '../ui/Toast/Toast.jsx';
-import { createBooking } from '../../services/bookingService.js';
+import { createBooking, initializeChapaPayment } from '../../services/bookingService.js';
 import { validateBookingInput } from '../../utils/validators.js';
 import './BookingModal.css';
 
@@ -15,6 +15,7 @@ export default function BookingModal({ schedule, open, onClose }) {
   const [phone, setPhone] = useState(user?.phone || '');
   const [travelDate, setTravelDate] = useState(new Date().toISOString().slice(0, 10));
   const [seats, setSeats] = useState(1);
+  const [paymentMethod, setPaymentMethod] = useState('Chapa');
   const [code, setCode] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -26,6 +27,10 @@ export default function BookingModal({ schedule, open, onClose }) {
     setCode(null);
     onClose();
   };
+
+  const seatCount = Math.max(1, Number(seats) || 1);
+  const unitPrice = Number(schedule?.price || 0);
+  const calculatedTotalPrice = unitPrice * seatCount;
 
   const confirm = async () => {
     setError('');
@@ -49,6 +54,23 @@ export default function BookingModal({ schedule, open, onClose }) {
 
     setLoading(true);
     try {
+      if (paymentMethod === 'Chapa') {
+        const res = await initializeChapaPayment({
+          scheduleId: schedule._id,
+          passengerName: name.trim(),
+          phone: phone.trim(),
+          travelDate,
+          userEmail: user.email,
+          seats: Number(seats),
+        });
+        const checkoutUrl = res?.data?.checkout_url || res?.checkout_url;
+        if (!checkoutUrl) {
+          throw new Error('Chapa checkout URL was not returned.');
+        }
+        window.location.href = checkoutUrl;
+        return;
+      }
+
       const res = await createBooking({
         scheduleId: schedule._id,
         passengerName: name.trim(),
@@ -56,17 +78,14 @@ export default function BookingModal({ schedule, open, onClose }) {
         travelDate,
         userEmail: user.email,
         seats: Number(seats),
+        paymentMethod: 'Cash on Board',
+        paymentStatus: 'Pending',
       });
       setCode(res.ticketCode);
       setShowToast(true);
-
-      setTimeout(() => {
-        setShowToast(false);
-        close();
-      }, 3500);
+      setLoading(false);
     } catch (err) {
       setError(err.message || 'Failed to book');
-    } finally {
       setLoading(false);
     }
   };
@@ -126,18 +145,46 @@ export default function BookingModal({ schedule, open, onClose }) {
             </div>
             <div className="row">
               <Field
-                label="Seats"
+                label="Seats / Passengers"
                 type="number"
                 min="1"
-                max="5"
+                max="10"
                 value={seats}
-                onChange={(e) => setSeats(e.target.value)}
+                onChange={(e) => setSeats(Math.max(1, Number(e.target.value) || 1))}
                 required
               />
             </div>
 
+            <div className="row">
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Payment Method</label>
+              <select
+                className="field"
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value)}
+              >
+                <option value="Chapa">Chapa Checkout (Telebirr, CBE Birr, Card)</option>
+                <option value="Cash on Board">Cash on Board (UNPAID until boarding)</option>
+              </select>
+              <small className="muted" style={{ display: 'block', marginTop: 4, fontSize: 11.5 }}>
+                {paymentMethod === 'Chapa'
+                  ? 'Redirects to Chapa Checkout. Ticket & QR code are generated only after verification.'
+                  : 'Reservation is marked UNPAID until settled at boarding.'}
+              </small>
+            </div>
+
+            <div style={{ padding: '10px 14px', borderRadius: 10, background: 'var(--bg-soft, #f8fafc)', border: '1px solid var(--border, #e2e8f0)', marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 13 }}>
+                {seatCount} {seatCount > 1 ? 'passengers' : 'passenger'} × ETB {unitPrice}
+              </span>
+              <b style={{ fontSize: 16 }}>Total: ETB {calculatedTotalPrice}</b>
+            </div>
+
             <button type="button" className="btn btn-primary booking-full" onClick={confirm} disabled={loading}>
-              {loading ? 'Processing...' : 'Confirm reservation'}
+              {loading
+                ? (paymentMethod === 'Chapa' ? 'Redirecting to Chapa...' : 'Submitting...')
+                : paymentMethod === 'Chapa'
+                  ? `Pay ETB ${calculatedTotalPrice} with Chapa →`
+                  : `Submit Cash on Board · ETB ${calculatedTotalPrice}`}
             </button>
             <button type="button" className="btn btn-outline booking-full" onClick={close}>
               Cancel
@@ -155,7 +202,7 @@ export default function BookingModal({ schedule, open, onClose }) {
       </Modal>
 
       <Toast
-        message="Booking confirmed! Check your ticket."
+        message="Cash on Board reservation created (UNPAID)."
         show={showToast}
         onClose={() => setShowToast(false)}
       />

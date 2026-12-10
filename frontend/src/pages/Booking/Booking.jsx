@@ -1,10 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { API_URL } from '../../utils/constants.js';
 import { validateBookingInput, isValidTravelDate } from '../../utils/validators.js';
+import {
+  createBooking,
+  initializeChapaPayment,
+  verifyChapaPayment,
+  cancelChapaPayment,
+} from '../../services/bookingService.js';
 import './Booking.css';
 
 export default function Booking() {
@@ -28,6 +34,11 @@ export default function Booking() {
   const paramDate = searchParams.get('date') || new Date().toISOString().slice(0, 10);
   const paramScheduleId = searchParams.get('scheduleId') || '';
   const paramQ = searchParams.get('q') || '';
+  const chapaVerifyFlag = searchParams.get('chapa_verify') === '1';
+  const chapaRefParam = searchParams.get('payment_ref') || searchParams.get('trx_ref') || searchParams.get('tx_ref') || '';
+
+  const [chapaVerifyState, setChapaVerifyState] = useState(null);
+  const autoVerifyKeyRef = useRef('');
 
   const [search, setSearch] = useState({
     from: paramFrom,
@@ -46,10 +57,71 @@ export default function Booking() {
     name: user?.name || '',
     phone: '',
   });
-  const [payment, setPayment] = useState('Telebirr');
+  const [payment, setPayment] = useState('Chapa');
 
   const [booking, setBooking] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const runChapaVerification = useCallback(async (ref) => {
+    if (!ref || !user?.token) return;
+    setChapaVerifyState({ loading: true, ref, outcome: 'VERIFYING', message: '' });
+    setError('');
+    try {
+      const res = await verifyChapaPayment(ref);
+      if (res?.verified && res?.booking?.ticketCode) {
+        const b = res.booking;
+        const sched = b.scheduleId && typeof b.scheduleId === 'object' ? b.scheduleId : null;
+        if (sched) setBus(sched);
+        setBooking({
+          ...b,
+          bus: sched,
+          seats: Array.isArray(b.seatLabels) && b.seatLabels.length > 0
+            ? b.seatLabels
+            : [`${b.seats || 1} seat(s)`],
+          travelDate: b.travelDate,
+          from: sched?.from || 'Hossana',
+          to: sched?.to || '',
+          payment: b.paymentMethod || 'Chapa',
+        });
+        setChapaVerifyState(null);
+        setStep(5);
+      } else {
+        setChapaVerifyState({
+          loading: false,
+          ref,
+          outcome: res?.outcome || res?.chapaStatus || 'PENDING',
+          message: res?.message || 'Payment not yet confirmed.',
+          booking: res?.booking || null,
+        });
+      }
+    } catch (err) {
+      setChapaVerifyState({
+        loading: false,
+        ref,
+        outcome: 'ERROR',
+        message: err.message || 'Could not verify Chapa transaction.',
+        booking: null,
+      });
+    }
+  }, [user?.token]);
+
+  useEffect(() => {
+    if ((chapaVerifyFlag || chapaRefParam) && chapaRefParam) {
+      if (user?.token) {
+        const attemptKey = `${chapaRefParam}:${user.token}`;
+        if (autoVerifyKeyRef.current === attemptKey) return;
+        autoVerifyKeyRef.current = attemptKey;
+        runChapaVerification(chapaRefParam);
+      } else {
+        setChapaVerifyState({
+          loading: false,
+          ref: chapaRefParam,
+          outcome: 'AUTH_REQUIRED',
+          message: 'Please sign in to verify your Chapa payment and view your ticket.',
+        });
+      }
+    }
+  }, [chapaVerifyFlag, chapaRefParam, user?.token, runChapaVerification]);
 
   // Load schedules & routes from Admin
   useEffect(() => {
@@ -161,10 +233,11 @@ export default function Booking() {
     }
   }, [toCities, search.to, step]);
 
-  const totalPrice = useMemo(
-    () => (bus ? Number(bus.price) * selectedSeats.length : 0),
-    [bus, selectedSeats]
-  );
+  const totalPrice = useMemo(() => {
+    if (!bus) return 0;
+    const count = selectedSeats.length > 0 ? selectedSeats.length : Math.max(1, Number(search.passengers) || 1);
+    return Number(bus.price || 0) * count;
+  }, [bus, selectedSeats, search.passengers]);
 
   const seats = useMemo(() => {
     if (!bus) return [];
@@ -262,26 +335,36 @@ export default function Booking() {
         .map((id) => seats.find((s) => s.id === id)?.label)
         .filter(Boolean);
 
-      const res = await fetch(`${API_URL}/bookings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${user.token}`,
-        },
-        body: JSON.stringify({
+      if (payment === 'Chapa') {
+        const initRes = await initializeChapaPayment({
           scheduleId: bus._id,
           userEmail: user.email,
           passengerName: passenger.name.trim(),
           phone: passenger.phone.trim(),
           seats: Number(search.passengers),
           seatLabels: chosenLabels,
-          paymentMethod: payment,
           travelDate: search.date,
-          bookingType: 'Online',
-        }),
+        });
+        const checkoutUrl = initRes?.data?.checkout_url || initRes?.checkout_url;
+        if (!checkoutUrl) {
+          throw new Error('Chapa checkout URL was not returned.');
+        }
+        window.location.href = checkoutUrl;
+        return;
+      }
+
+      const data = await createBooking({
+        scheduleId: bus._id,
+        userEmail: user.email,
+        passengerName: passenger.name.trim(),
+        phone: passenger.phone.trim(),
+        seats: Number(search.passengers),
+        seatLabels: chosenLabels,
+        paymentMethod: 'Cash on Board',
+        paymentStatus: 'Pending',
+        travelDate: search.date,
+        bookingType: 'Online',
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Booking failed');
       setBooking({
         ...data,
         bus,
@@ -289,9 +372,46 @@ export default function Booking() {
         travelDate: search.date,
         from: bus.from || search.from || 'Hossana',
         to: bus.to || search.to,
-        payment,
+        payment: 'Cash on Board',
       });
       setStep(5);
+      setSubmitting(false);
+    } catch (err) {
+      setError(err.message);
+      setSubmitting(false);
+    }
+  };
+
+  const retryPendingChapa = async (existingBookingId) => {
+    if (!existingBookingId) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await initializeChapaPayment({
+        existingBookingId,
+      });
+      const checkoutUrl = res?.data?.checkout_url || res?.checkout_url;
+      if (!checkoutUrl) throw new Error('Chapa checkout URL missing.');
+      window.location.href = checkoutUrl;
+    } catch (err) {
+      setError(err.message);
+      setSubmitting(false);
+    }
+  };
+
+  const cancelPendingChapa = async (ref) => {
+    if (!ref) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await cancelChapaPayment(ref);
+      setChapaVerifyState({
+        loading: false,
+        ref,
+        outcome: 'CANCELLED',
+        message: res?.message || 'Booking cancelled.',
+        booking: res?.booking || null,
+      });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -305,9 +425,13 @@ export default function Booking() {
     setAvailable([]);
     setSelectedSeats([]);
     setPassenger({ name: user?.name || '', phone: '' });
-    setPayment('Telebirr');
+    setPayment('Chapa');
     setBooking(null);
+    setChapaVerifyState(null);
     setError('');
+    if (chapaVerifyFlag || chapaRefParam) {
+      navigate('/booking', { replace: true });
+    }
   };
 
   const otherAvailableSchedules = useMemo(
@@ -341,17 +465,94 @@ export default function Booking() {
           </div>
         )}
         <ol className="steps">
-          {STEPS.map((label, i) => (
-            <li key={label} className={i === step ? 'on' : i < step ? 'done' : ''}>
-              <span>{i + 1}</span>
-              <small>{label}</small>
-            </li>
-          ))}
+          {STEPS.map((label, i) => {
+            const activeStep = (chapaVerifyState && step !== 5) ? 4 : step;
+            return (
+              <li key={label} className={i === activeStep ? 'on' : i < activeStep ? 'done' : ''}>
+                <span>{i + 1}</span>
+                <small>{label}</small>
+              </li>
+            );
+          })}
         </ol>
 
         {error && <div className="booking-error">{error}</div>}
 
-        {step === 0 && (
+        {chapaVerifyState && step !== 5 && (
+          <div className="card" style={{ padding: '20px 24px', marginBottom: 20, borderColor: chapaVerifyState.outcome === 'FAILED' || chapaVerifyState.outcome === 'CANCELLED' ? '#fecaca' : '#bfdbfe', background: chapaVerifyState.outcome === 'FAILED' || chapaVerifyState.outcome === 'CANCELLED' ? '#fef2f2' : '#eff6ff' }}>
+            <h3 style={{ marginBottom: 6 }}>
+              {chapaVerifyState.loading
+                ? (lang === 'am' ? '⏳ የቻፓ ክፍያ በማረጋገጥ ላይ...' : '⏳ Verifying Chapa Payment...')
+                : chapaVerifyState.outcome === 'PENDING'
+                  ? (lang === 'am' ? '⌛ ክፍያ ገና በመጠባበቅ ላይ ነው' : '⌛ Payment Pending Verification')
+                  : chapaVerifyState.outcome === 'AUTH_REQUIRED'
+                    ? (lang === 'am' ? '🔐 ክፍያን ለማረጋገጥ ይግቡ' : '🔐 Sign In Required to Verify Payment')
+                    : (lang === 'am' ? '❌ ክፍያ አልተሳካም ወይም ተሰርዟል' : '❌ Payment Not Completed')}
+            </h3>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              {chapaVerifyState.loading
+                ? `Checking Chapa transaction reference ${chapaVerifyState.ref}...`
+                : chapaVerifyState.message}
+            </p>
+            <div style={{ fontSize: 13, marginBottom: 14 }}>
+              <b>Payment Ref:</b> <code>{chapaVerifyState.ref}</code>
+              {chapaVerifyState.booking?.totalPrice ? (
+                <> · <b>Amount:</b> ETB {chapaVerifyState.booking.totalPrice}</>
+              ) : null}
+            </div>
+            {!chapaVerifyState.loading && (
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                {chapaVerifyState.outcome === 'AUTH_REQUIRED' ? (
+                  <Link
+                    to={`/auth?redirect=${encodeURIComponent(`/booking?chapa_verify=1&payment_ref=${chapaVerifyState.ref}`)}`}
+                    className="btn btn-primary"
+                  >
+                    {t('login')}
+                  </Link>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => runChapaVerification(chapaVerifyState.ref)}
+                      disabled={submitting}
+                    >
+                      🔄 {lang === 'am' ? 'እንደገና አረጋግጥ' : 'Re-check Verification'}
+                    </button>
+                    {chapaVerifyState.booking?._id && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => retryPendingChapa(chapaVerifyState.booking._id)}
+                        disabled={submitting}
+                      >
+                        💳 {lang === 'am' ? 'በቻፓ እንደገና ይክፈሉ' : 'Retry Payment via Chapa'}
+                      </button>
+                    )}
+                    {chapaVerifyState.outcome === 'PENDING' && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => cancelPendingChapa(chapaVerifyState.ref)}
+                        disabled={submitting}
+                      >
+                        {lang === 'am' ? 'ቦታ ማስያዝን ሰርዝ' : 'Cancel Attempt'}
+                      </button>
+                    )}
+                    <Link to="/dashboard" className="btn btn-outline">
+                      {lang === 'am' ? 'ወደ ዳሽቦርድ ሂድ' : 'My Bookings'}
+                    </Link>
+                    <button type="button" className="btn btn-outline" onClick={reset}>
+                      {lang === 'am' ? 'አዲስ ቦታ ማስያዝ' : 'New Booking'}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 0 && !chapaVerifyState && (
           <form className="card booking-form" onSubmit={searchBuses}>
             <h2>{t('search')}</h2>
             <div className="grid-2">
@@ -432,7 +633,11 @@ export default function Booking() {
                     className="field"
                     style={{ marginLeft: 8, padding: '6px 10px' }}
                     value={search.passengers}
-                    onChange={(e) => setSearch({ ...search, passengers: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextCount = Number(e.target.value);
+                      setSearch({ ...search, passengers: nextCount });
+                      setSelectedSeats((prev) => prev.slice(0, nextCount));
+                    }}
                   >
                     {[1, 2, 3, 4, 5, 6].map((n) => (
                       <option key={n} value={n}>{n}</option>
@@ -456,7 +661,7 @@ export default function Booking() {
                 {otherAvailableSchedules.length > 0 && (
                   <div className="bus-list" style={{ marginTop: 20, textAlign: 'left' }}>
                     {otherAvailableSchedules.map((b) => (
-                      <BusResultCard key={b._id} bus={b} routesMap={routesMap} lang={lang} onSelect={chooseBus} t={t} />
+                      <BusResultCard key={b._id} bus={b} routesMap={routesMap} passengersCount={search.passengers} lang={lang} onSelect={chooseBus} t={t} />
                     ))}
                   </div>
                 )}
@@ -464,7 +669,7 @@ export default function Booking() {
             ) : (
               <div className="bus-list">
                 {available.map((b) => (
-                  <BusResultCard key={b._id} bus={b} routesMap={routesMap} lang={lang} onSelect={chooseBus} t={t} />
+                  <BusResultCard key={b._id} bus={b} routesMap={routesMap} passengersCount={search.passengers} lang={lang} onSelect={chooseBus} t={t} />
                 ))}
               </div>
             )}
@@ -484,11 +689,14 @@ export default function Booking() {
                   🚌 {bus.busId} · 🕒 {bus.departure} – {bus.arrival} · 💰 ETB {bus.price} / {lang === 'am' ? 'መቀመጫ' : 'seat'}
                 </p>
               </div>
-              <div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="chip">
                   {lang === 'am'
                     ? `${selectedSeats.length} / ${search.passengers} ተመርጧል`
                     : `${selectedSeats.length} / ${search.passengers} selected`}
+                </span>
+                <span className="chip" style={{ fontWeight: 700 }}>
+                  {lang === 'am' ? `ጠቅላላ: ETB ${totalPrice}` : `Total: ETB ${totalPrice}`}
                 </span>
               </div>
             </div>
@@ -556,6 +764,7 @@ export default function Booking() {
               <div className="row"><span>{t('date')}</span><b>{search.date}</b></div>
               <div className="row"><span>{t('colBus')}</span><b>{bus.busId} ({bus.departure} – {bus.arrival})</b></div>
               <div className="row"><span>{lang === 'am' ? 'መቀመጫዎች' : 'Seats'}</span><b>{selectedSeats.map((id) => seats.find((s) => s.id === id)?.label).join(', ')}</b></div>
+              <div className="row"><span>{lang === 'am' ? 'የአንዱ ዋጋ' : 'Fare calculation'}</span><b>{selectedSeats.length} × ETB {bus.price}</b></div>
               <div className="row total"><span>{lang === 'am' ? 'ጠቅላላ' : 'Total'}</span><b>ETB {totalPrice}</b></div>
             </div>
             <div className="step-actions">
@@ -573,48 +782,101 @@ export default function Booking() {
           <div className="card booking-form">
             <h2>{lang === 'am' ? 'የክፍያ ሂደት' : 'Payment Process'}</h2>
             <p className="muted">
-              {lang === 'am' ? 'የሚከፈል ገንዘብ፡' : 'Amount due:'} <b>ETB {totalPrice}</b>
+              {lang === 'am'
+                ? `የሚከፈል ገንዘብ (${selectedSeats.length} ተሳፋሪ(ዎች) × ETB ${bus.price})፡`
+                : `Amount due (${selectedSeats.length} passenger(s) × ETB ${bus.price}):`}{' '}
+              <b>ETB {totalPrice}</b>
             </p>
             <div className="pay-options">
-              {['Telebirr', 'Chapa', 'Cash on Board'].map((p) => (
-                <label key={p} className={`pay-option ${payment === p ? 'on' : ''}`}>
-                  <input type="radio" name="pay" value={p} checked={payment === p} onChange={() => setPayment(p)} />
-                  <span>{p}</span>
+              {[
+                {
+                  id: 'Chapa',
+                  label: lang === 'am' ? 'ቻፓ (Chapa Test Mode — Telebirr, CBE Birr, ካርድ)' : 'Chapa Checkout (Telebirr, CBE Birr, Card)',
+                  desc: lang === 'am'
+                    ? 'ወደ ቻፓ የክፍያ ገጽ ይወሰዳሉ — ክፍያው ሲረጋገጥ ቲኬት እና QR ኮድ በራስ-ሰር ይወጣል።'
+                    : 'Redirects to Chapa Checkout. Ticket & QR code are issued automatically after payment verification.',
+                },
+                {
+                  id: 'Cash on Board',
+                  label: lang === 'am' ? 'በአውቶቡስ ላይ በጥሬ ገንዘብ' : 'Cash on Board',
+                  desc: lang === 'am'
+                    ? 'በአውቶቡስ ላይ ይከፍላሉ (UNPAID — ቦታ ማስያዝ)'
+                    : 'Pay at boarding (UNPAID reservation until settled)',
+                },
+              ].map((opt) => (
+                <label key={opt.id} className={`pay-option ${payment === opt.id ? 'on' : ''}`}>
+                  <input type="radio" name="pay" value={opt.id} checked={payment === opt.id} onChange={() => setPayment(opt.id)} />
+                  <span>
+                    {opt.label}
+                    <small style={{ display: 'block', fontSize: 11, color: 'var(--mfg)' }}>
+                      {opt.desc}
+                    </small>
+                  </span>
                 </label>
               ))}
             </div>
             <div className="step-actions">
               <button type="button" className="btn btn-outline" onClick={() => setStep(3)}>← {lang === 'am' ? 'ተመለስ' : 'Back'}</button>
               <button type="button" className="btn btn-primary" onClick={payAndConfirm} disabled={submitting}>
-                {submitting ? (lang === 'am' ? 'በመላክ ላይ…' : 'Processing…') : (lang === 'am' ? 'ክፈል እና አረጋግጥ' : 'Pay & Submit Booking')}
+                {submitting
+                  ? (lang === 'am' ? 'በማዘጋጀት ላይ…' : (payment === 'Chapa' ? 'Redirecting to Chapa…' : 'Submitting…'))
+                  : payment === 'Chapa'
+                    ? (lang === 'am' ? `በቻፓ ይክፈሉ (ETB ${totalPrice})` : `Pay ETB ${totalPrice} with Chapa →`)
+                    : (lang === 'am' ? 'በጥሬ ገንዘብ ቦታ አስይዝ' : 'Submit Cash on Board Reservation')}
               </button>
             </div>
           </div>
         )}
 
-        {step === 5 && booking && (
+        {step === 5 && booking && booking.ticketCode && (booking.paymentStatus === 'Paid' || booking.paymentMethod === 'Cash on Board') && (
           <div className="card booking-form ticket-wrap">
             <div className="confirm-badge">
-              ✅ {lang === 'am' ? 'ቦታ ማስያዝዎ ተልኳል! (የአስተዳዳሪ ማረጋገጫ በማሳወቂያዎ ላይ ይታያል)' : 'Booking Submitted! Admin approval will appear in Notifications.'}
+              {booking.paymentStatus === 'Paid'
+                ? `✅ ${lang === 'am' ? 'ክፍያ ተረጋግጧል! ኢ-ቲኬትዎ ተዘጋጅቷል።' : 'Chapa Payment Verified! Your Booking is Confirmed & Ticket Issued.'}`
+                : `🕒 ${lang === 'am' ? 'ቦታ ማስያዝዎ ተቀምጧል — በአውቶቡስ ላይ ይከፍላሉ።' : 'Cash on Board Reservation Created! Pay at boarding.'}`}
+            </div>
+            <div
+              style={{
+                padding: '9px 14px',
+                borderRadius: 10,
+                textAlign: 'center',
+                fontWeight: 900,
+                fontSize: 17,
+                letterSpacing: '0.08em',
+                marginBottom: 12,
+                background: booking.paymentStatus === 'Paid' ? '#16a34a' : '#dc2626',
+                color: '#ffffff',
+              }}
+            >
+              {booking.paymentStatus === 'Paid' ? '✅ PAID · CONFIRMED' : '⚠️ UNPAID · CASH ON BOARD'}
             </div>
             <h2>{lang === 'am' ? 'የእርስዎ ኢ-ቲኬት' : 'Your E-Ticket'}</h2>
             <div className="eticket">
               <div className="eticket-left">
-                <div className="eticket-ref">Ref: <b>{booking.ticketCode}</b></div>
+                <div className="eticket-ref">
+                  Ticket ID: <b>{booking.ticketCode}</b> · Txn: <b>{booking.transactionId || `TXN-${String(booking.ticketCode || '').replace(/^HZ-/i, '')}`}</b>
+                </div>
+                {booking._id && (
+                  <div className="eticket-row"><span>{lang === 'am' ? 'የቦታ ማስያዣ መለያ' : 'Booking ID'}</span><b><code>{booking._id}</code></b></div>
+                )}
+                {booking.paymentReference && (
+                  <div className="eticket-row"><span>{lang === 'am' ? 'የቻፓ ማጣቀሻ' : 'Chapa Ref'}</span><b><code>{booking.paymentReference}</code></b></div>
+                )}
+                <div className="eticket-row"><span>{lang === 'am' ? 'የተፈጠረበት ቀን' : 'Generated At'}</span><b>{new Date(booking.paidAt || booking.createdAt || Date.now()).toLocaleString()}</b></div>
                 <div className="eticket-row"><span>{t('from')}</span><b>{booking.from}</b></div>
                 <div className="eticket-row"><span>{t('to')}</span><b>{booking.to}</b></div>
                 <div className="eticket-row"><span>{t('date')}</span><b>{booking.travelDate}</b></div>
                 <div className="eticket-row"><span>{t('colDep')}</span><b>{booking.bus?.departure}</b></div>
                 <div className="eticket-row"><span>{t('colBus')}</span><b>{booking.bus?.busId}</b></div>
-                <div className="eticket-row"><span>{lang === 'am' ? 'መቀመጫዎች' : 'Seats'}</span><b>{booking.seats.join(', ')}</b></div>
+                <div className="eticket-row"><span>{lang === 'am' ? 'መቀመጫዎች' : 'Seats'}</span><b>{Array.isArray(booking.seats) ? booking.seats.join(', ') : (Array.isArray(booking.seatLabels) && booking.seatLabels.length ? booking.seatLabels.join(', ') : booking.seats)}</b></div>
                 <div className="eticket-row"><span>{t('colPassenger')}</span><b>{booking.passengerName}</b></div>
-                <div className="eticket-row"><span>{lang === 'am' ? 'ክፍያ' : 'Payment'}</span><b>{booking.payment}</b></div>
-                <div className="eticket-row"><span>{t('colStatus')}</span><b>{booking.status || 'Pending'}</b></div>
-                <div className="eticket-row total"><span>{lang === 'am' ? 'ጠቅላላ' : 'Total'}</span><b>ETB {totalPrice}</b></div>
+                <div className="eticket-row"><span>{lang === 'am' ? 'ክፍያ' : 'Payment'}</span><b>{booking.payment || booking.paymentMethod || 'Chapa'} ({booking.paymentStatus === 'Paid' ? 'PAID' : 'UNPAID'})</b></div>
+                <div className="eticket-row"><span>{t('colStatus')}</span><b>{booking.status || 'Confirmed'}</b></div>
+                <div className="eticket-row total"><span>{lang === 'am' ? 'ጠቅላላ' : 'Total'}</span><b>ETB {booking.totalPrice ?? totalPrice}</b></div>
               </div>
               <div className="eticket-right">
                 <QRCodeSVG
-                  value={`HZTMS|${booking.ticketCode}|${booking.passengerName}|${booking.from}-${booking.to}|${booking.travelDate}`}
+                  value={booking.qrCodeData || `HZTMS|${booking.ticketCode}|${booking.transactionId || ''}|${booking.passengerName}|${booking.from}-${booking.to}|${booking.travelDate}`}
                   size={180}
                   level="M"
                   bgColor="#ffffff"
@@ -627,6 +889,9 @@ export default function Booking() {
               <button type="button" className="btn btn-outline" onClick={() => window.print()}>
                 🖨️ {lang === 'am' ? 'አትም / PDF አስቀምጥ' : 'Print / Save PDF'}
               </button>
+              <Link to="/dashboard" className="btn btn-outline">
+                🎫 {lang === 'am' ? 'የእኔ ዳሽቦርድ' : 'View in Dashboard'}
+              </Link>
               <button type="button" className="btn btn-primary" onClick={reset}>
                 {lang === 'am' ? 'አዲስ ቦታ ማስያዝ' : 'New Booking'}
               </button>
@@ -638,12 +903,14 @@ export default function Booking() {
   );
 }
 
-function BusResultCard({ bus, routesMap, lang, onSelect, t }) {
+function BusResultCard({ bus, routesMap, passengersCount = 1, lang, onSelect, t }) {
   const key = `${(bus.from || 'Hossana').toLowerCase()}->${(bus.to || '').toLowerCase()}`;
   const matchedRoute = routesMap[key];
   const fromLabel = lang === 'am' && bus.from_am ? bus.from_am : (bus.from || 'Hossana');
   const toLabel = lang === 'am' && bus.to_am ? bus.to_am : bus.to;
   const isFull = bus.status === 'Full';
+  const count = Math.max(1, Number(passengersCount) || 1);
+  const groupTotal = Number(bus.price || 0) * count;
 
   return (
     <div className="bus-card smart-bus-card">
@@ -670,9 +937,11 @@ function BusResultCard({ bus, routesMap, lang, onSelect, t }) {
         </div>
       </div>
       <div className="bus-price">
-        <div className="price">ETB {bus.price}</div>
+        <div className="price">ETB {groupTotal}</div>
         <small className="muted" style={{ display: 'block', marginBottom: 8 }}>
-          {lang === 'am' ? 'በመቀመጫ' : 'per seat'}
+          {count > 1
+            ? (lang === 'am' ? `${count} ሰዎች × ETB ${bus.price}` : `${count} seats × ETB ${bus.price}`)
+            : (lang === 'am' ? 'በመቀመጫ' : 'per seat')}
         </small>
         <button
           type="button"

@@ -10,6 +10,7 @@ const {
   getProfile,
   updateProfile,
   changePassword,
+  getProfileHistory,
   getUsers,
   updateUserRole,
 } = require('../controllers/authController');
@@ -26,6 +27,7 @@ router.post('/driver-invite/:token', completeDriverInvitation);
 router.get('/profile', protect, getProfile);
 router.put('/profile', protect, updateProfile);
 router.put('/change-password', protect, changePassword);
+router.get('/profile-history', protect, getProfileHistory);
 
 router.get('/users', protect, admin, getUsers);
 router.put('/users/:id/role', protect, admin, updateUserRole);

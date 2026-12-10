@@ -8,6 +8,18 @@ import ProfileSettingsPanel from '../../components/dashboard/ProfileSettingsPane
 import './RoleDashboards.css';
 
 const ITEM_STATUSES = ['Reported', 'Found', 'Under Verification', 'Matched', 'Claim Pending', 'Returned', 'Closed', 'Rejected'];
+const EMPLOYEE_ROLES = ['Admin', 'Driver', 'TicketOfficer', 'LostFoundOfficer', 'ComplaintOfficer'];
+const PLACEHOLDER_IDS = ['ADMIN-OFFICE', 'ADMIN-ADDED', 'DIRECT-REPORT', 'DRIVER-REPORT', 'STAFF-REPORT', 'N/A', ''];
+
+function resolveReportCategory(item, roleField) {
+  if (item.reportCategory && ['Passenger', 'Guest', 'Employee'].includes(item.reportCategory)) {
+    return item.reportCategory;
+  }
+  if (EMPLOYEE_ROLES.includes(item[roleField])) return 'Employee';
+  const ref = String(item.transactionId || item.bookingId || '').trim().toUpperCase();
+  if (ref && !PLACEHOLDER_IDS.includes(ref)) return 'Passenger';
+  return 'Guest';
+}
 
 export default function LostFoundOfficerDashboard() {
   const { user, logout } = useAuth();
@@ -28,6 +40,7 @@ export default function LostFoundOfficerDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [reportSection, setReportSection] = useState('ALL'); // 'ALL' | 'Passenger' | 'Guest' | 'Employee'
 
   // Add Lost / Found forms
   const [newLost, setNewLost] = useState({
@@ -208,8 +221,12 @@ export default function LostFoundOfficerDashboard() {
     return matchesQ && matchesStatus && matchesCat;
   };
 
-  const filteredLost = lostItems.filter((l) => filterItem(l, 'lostLocation', 'lostDate'));
-  const filteredFound = foundItems.filter((f) => filterItem(f, 'foundLocation', 'foundDate'));
+  const filteredLost = lostItems
+    .filter((l) => filterItem(l, 'lostLocation', 'lostDate'))
+    .filter((l) => reportSection === 'ALL' || resolveReportCategory(l, 'reporterRole') === reportSection);
+  const filteredFound = foundItems
+    .filter((f) => filterItem(f, 'foundLocation', 'foundDate'))
+    .filter((f) => reportSection === 'ALL' || resolveReportCategory(f, 'postedByRole') === reportSection);
 
   return (
     <div className="role-shell">
@@ -308,23 +325,52 @@ export default function LostFoundOfficerDashboard() {
               <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }} disabled={saving}>{am ? '+ የጠፋ እቃ ጨምር' : '+ Add Lost Item'}</button>
             </form>
 
+            <div className="role-toolbar" style={{ marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {[
+                  { id: 'ALL', label: am ? `ሁሉም (${lostItems.length})` : `All (${lostItems.length})` },
+                  { id: 'Passenger', label: am ? `የተሳፋሪዎች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Passenger').length})` : `Passengers Report (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Passenger').length})` },
+                  { id: 'Guest', label: am ? `የእንግዶች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Guest').length})` : `Guests Report (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Guest').length})` },
+                  { id: 'Employee', label: am ? `የሰራተኞች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Employee').length})` : `Employees Report (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Employee').length})` },
+                ].map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    className={`btn ${reportSection === sec.id ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                    onClick={() => setReportSection(sec.id)}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="tw card">
               <table>
                 <thead>
                   <tr>
                     <th>{am ? 'እቃ' : 'Item'}</th>
                     <th>{am ? 'ቦታ እና ቀን' : 'Location & Date'}</th>
-                    <th>{am ? 'ሪፖርተር' : 'Reporter'}</th>
+                    <th>{am ? 'ምድብ / ሪፖርተር' : 'Section / Reporter'}</th>
                     <th>{am ? 'ሁኔታ' : 'Status'}</th>
                     <th>{am ? 'ተግባር' : 'Action'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredLost.map((l) => (
+                  {filteredLost.map((l) => {
+                    const sec = resolveReportCategory(l, 'reporterRole');
+                    return (
                     <tr key={l._id}>
                       <td><b>{l.itemName}</b><br /><small className="muted">{l.category} · {l.description}</small></td>
                       <td>{l.lostLocation}<br /><small className="muted">{l.lostDate}</small></td>
-                      <td>{l.userEmail}<br /><small className="muted">{l.contactPhone}</small></td>
+                      <td>
+                        <span className={`st ${sec === 'Passenger' ? 'Confirmed' : sec === 'Employee' ? 'Available' : 'Pending'}`} style={{ marginRight: 6 }}>
+                          {sec === 'Passenger' ? (am ? 'ተሳፋሪ' : 'Passengers') : sec === 'Employee' ? (am ? 'ሰራተኛ' : 'Employees') : (am ? 'እንግዳ' : 'Guests')}
+                        </span>
+                        <code>{l.transactionId || l.bookingId}</code><br />
+                        <small className="muted">{l.userEmail} · {l.contactPhone}</small>
+                      </td>
                       <td>
                         <select className="field" style={{ padding: 6, fontSize: 12 }} value={l.status} onChange={(e) => updateLostStatus(l._id, e.target.value)}>
                           {['Reported', 'Under Review', 'Under Verification', 'Found', 'Matched', 'Returned', 'Closed', 'Rejected'].map((st) => (
@@ -338,7 +384,8 @@ export default function LostFoundOfficerDashboard() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -361,25 +408,55 @@ export default function LostFoundOfficerDashboard() {
               <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }} disabled={saving}>{am ? '+ የተገኘ እቃ ጨምር' : '+ Add Found Item'}</button>
             </form>
 
+            <div className="role-toolbar" style={{ marginBottom: 12 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {[
+                  { id: 'ALL', label: am ? `ሁሉም (${foundItems.length})` : `All (${foundItems.length})` },
+                  { id: 'Passenger', label: am ? `የተሳፋሪዎች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Passenger').length})` : `Passengers Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Passenger').length})` },
+                  { id: 'Guest', label: am ? `የእንግዶች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Guest').length})` : `Guests Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Guest').length})` },
+                  { id: 'Employee', label: am ? `የሰራተኞች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Employee').length})` : `Employees Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Employee').length})` },
+                ].map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    className={`btn ${reportSection === sec.id ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ padding: '6px 12px', fontSize: 12 }}
+                    onClick={() => setReportSection(sec.id)}
+                  >
+                    {sec.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="tw card">
               <table>
                 <thead>
                   <tr>
                     <th>{am ? 'እቃ' : 'Item'}</th>
-                    <th>{am ? 'ቦታ እና ቀን' : 'Location & Date'}</th>
+                    <th>{am ? 'ምድብ / ቦታ እና ቀን' : 'Section / Location & Date'}</th>
                     <th>{am ? 'ሁኔታ' : 'Status'}</th>
                     <th>{am ? 'ታይነት' : 'Visibility'}</th>
                     <th>{am ? 'ተግባር' : 'Action'}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredFound.map((f) => (
+                  {filteredFound.map((f) => {
+                    const sec = resolveReportCategory(f, 'postedByRole');
+                    return (
                     <tr key={f._id}>
                       <td>
                         {f.imageUrl && <img src={resolveImageUrl(f.imageUrl)} alt="" className="admin-thumb" style={{ marginBottom: 4 }} />}
                         <b>{f.itemName}</b><br /><small className="muted">{f.category} · {f.description}</small>
                       </td>
-                      <td>{f.foundLocation}<br /><small className="muted">{f.foundDate}</small></td>
+                      <td>
+                        <span className={`st ${sec === 'Passenger' ? 'Confirmed' : sec === 'Employee' ? 'Available' : 'Pending'}`} style={{ marginRight: 6 }}>
+                          {sec === 'Passenger' ? (am ? 'ተሳፋሪ' : 'Passengers') : sec === 'Employee' ? (am ? 'ሰራተኛ' : 'Employees') : (am ? 'እንግዳ' : 'Guests')}
+                        </span>
+                        {(f.transactionId || f.bookingId) && <code>{f.transactionId || f.bookingId}</code>}
+                        <div>{f.foundLocation}</div>
+                        <small className="muted">{f.foundDate}</small>
+                      </td>
                       <td>
                         <select className="field" style={{ padding: 6, fontSize: 12 }} value={f.status} onChange={(e) => updateFoundItem(f._id, { status: e.target.value })}>
                           {['Reported', 'Published', 'Under Verification', 'Matched', 'Claim Pending', 'Returned', 'Closed', 'Rejected'].map((st) => (
@@ -398,7 +475,8 @@ export default function LostFoundOfficerDashboard() {
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -459,7 +537,11 @@ export default function LostFoundOfficerDashboard() {
                   {foundItems.filter((f) => f.claimedBy || f.status === 'Claim Pending' || f.status === 'Under Verification').map((f) => (
                     <tr key={f._id}>
                       <td><b>{f.itemName}</b><br /><small className="muted">{f.foundLocation}</small></td>
-                      <td><b>{f.claimedBy || (am ? 'በመጠባበቅ ላይ' : 'Pending')}</b><br /><small className="muted">{f.claimPhone}</small></td>
+                      <td>
+                        <b>{f.claimedBy || (am ? 'በመጠባበቅ ላይ' : 'Pending')}</b><br />
+                        <small className="muted">{f.claimPhone}</small>
+                        {f.claimTransactionId && <div><small>{am ? 'ግብይት:' : 'Txn:'} <code>{f.claimTransactionId}</code></small></div>}
+                      </td>
                       <td>{f.claimNote}</td>
                       <td><span className={`st ${f.status.replace(' ', '-')}`}>{f.status}</span></td>
                       <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

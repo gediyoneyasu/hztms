@@ -4,10 +4,24 @@ import { uploadImage } from '../../../services/uploadService.js';
 import { isValidLettersName } from '../../../utils/validators.js';
 import { useLanguage } from '../../../context/LanguageContext.jsx';
 
+const EMPLOYEE_ROLES = ['Admin', 'Driver', 'TicketOfficer', 'LostFoundOfficer', 'ComplaintOfficer'];
+const PLACEHOLDER_IDS = ['ADMIN-OFFICE', 'ADMIN-ADDED', 'DIRECT-REPORT', 'DRIVER-REPORT', 'STAFF-REPORT', 'N/A', ''];
+
+function resolveReportCategory(item, roleField) {
+  if (item.reportCategory && ['Passenger', 'Guest', 'Employee'].includes(item.reportCategory)) {
+    return item.reportCategory;
+  }
+  if (EMPLOYEE_ROLES.includes(item[roleField])) return 'Employee';
+  const ref = String(item.transactionId || item.bookingId || '').trim().toUpperCase();
+  if (ref && !PLACEHOLDER_IDS.includes(ref)) return 'Passenger';
+  return 'Guest';
+}
+
 export default function LostFoundOfficerPanel({ token, lostItems = [], foundItems = [], onRefresh, onNotify }) {
   const { lang } = useLanguage();
   const am = lang === 'am';
   const [subTab, setSubTab] = useState('lost'); // 'lost' | 'found' | 'officers'
+  const [reportCatFilter, setReportCatFilter] = useState('ALL'); // 'ALL' | 'Passenger' | 'Guest' | 'Employee'
   const [officers, setOfficers] = useState([]);
 
   const [officerForm, setOfficerForm] = useState({ name: '', email: '' });
@@ -184,25 +198,54 @@ export default function LostFoundOfficerPanel({ token, lostItems = [], foundItem
             <button type="submit" className="btn btn-primary submit-btn" disabled={saving}>{am ? '+ የጠፋ እቃ ጨምር' : '+ Add Lost Item'}</button>
           </form>
 
+          <div className="admin-filter-row" style={{ marginBottom: 12 }}>
+            {[
+              { id: 'ALL', label: am ? `ሁሉም (${lostItems.length})` : `All Reports (${lostItems.length})` },
+              { id: 'Passenger', label: am ? `የተሳፋሪዎች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Passenger').length})` : `Passengers Report (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Passenger').length})` },
+              { id: 'Guest', label: am ? `የእንግዶች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Guest').length})` : `Guests Report (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Guest').length})` },
+              { id: 'Employee', label: am ? `የሰራተኞች ሪፖርት (${lostItems.filter((l) => resolveReportCategory(l, 'reporterRole') === 'Employee').length})` : `Employees Report (${lostItems.filter((l, ) => resolveReportCategory(l, 'reporterRole') === 'Employee').length})` },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`btn ${reportCatFilter === cat.id ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '6px 12px', fontSize: 12 }}
+                onClick={() => setReportCatFilter(cat.id)}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
           <div className="tw card" style={{ padding: 0 }}>
             <table>
               <thead>
                 <tr>
                   <th>{am ? 'እቃ' : 'Item'}</th>
-                  <th>{am ? 'ቲኬት / ሪፖርተር' : 'Ticket / Reporter'}</th>
+                  <th>{am ? 'ምድብ / ቲኬት / ሪፖርተር' : 'Category / Ticket / Reporter'}</th>
                   <th>{am ? 'የተመደበ ኦፊሰር' : 'Assigned Officer'}</th>
                   <th>{am ? 'ሁኔታ' : 'Status'}</th>
                   <th>{am ? 'ተግባር' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody>
-                {lostItems.map((l) => (
+                {lostItems
+                  .filter((l) => reportCatFilter === 'ALL' || resolveReportCategory(l, 'reporterRole') === reportCatFilter)
+                  .map((l) => {
+                    const cat = resolveReportCategory(l, 'reporterRole');
+                    return (
                   <tr key={l._id}>
                     <td>
                       {l.imageUrl && <img src={resolveImageUrl(l.imageUrl)} alt="" className="admin-thumb" style={{ marginBottom: 4 }} />}
                       <b>{l.itemName}</b><br /><small className="muted">{l.category} · {l.lostLocation} ({l.lostDate})</small>
                     </td>
-                    <td>{l.bookingId}<br /><small className="muted">{l.userEmail} · {l.contactPhone}</small></td>
+                    <td>
+                      <span className={`st ${cat === 'Passenger' ? 'Confirmed' : cat === 'Employee' ? 'Available' : 'Pending'}`} style={{ marginRight: 6 }}>
+                        {cat === 'Passenger' ? (am ? 'ተሳፋሪ' : 'Passengers') : cat === 'Employee' ? (am ? 'ሰራተኛ' : 'Employees') : (am ? 'እንግዳ' : 'Guests')}
+                      </span>
+                      <code>{l.transactionId || l.bookingId}</code><br />
+                      <small className="muted">{l.userEmail} · {l.contactPhone}</small>
+                    </td>
                     <td>
                       <select
                         className="field"
@@ -228,11 +271,12 @@ export default function LostFoundOfficerPanel({ token, lostItems = [], foundItem
                     </td>
                     <td>
                       <button type="button" className="btn btn-outline" style={{ padding: '5px 10px', fontSize: 12 }} onClick={() => authFetch(`/lost-found/admin/lost/${l._id}`, { method: 'DELETE' }).then(onRefresh)}>
-                        Delete
+                        {am ? 'ሰርዝ' : 'Delete'}
                       </button>
                     </td>
                   </tr>
-                ))}
+                    );
+                  })}
               </tbody>
             </table>
           </div>
@@ -259,27 +303,59 @@ export default function LostFoundOfficerPanel({ token, lostItems = [], foundItem
             <button type="submit" className="btn btn-primary submit-btn" disabled={saving}>{am ? '+ የተገኘ እቃ ለጥፍ' : '+ Post & Publish Found Item'}</button>
           </form>
 
+          <div className="admin-filter-row" style={{ marginBottom: 12 }}>
+            {[
+              { id: 'ALL', label: am ? `ሁሉም (${foundItems.length})` : `All Reports (${foundItems.length})` },
+              { id: 'Passenger', label: am ? `የተሳፋሪዎች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Passenger').length})` : `Passengers Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Passenger').length})` },
+              { id: 'Guest', label: am ? `የእንግዶች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Guest').length})` : `Guests Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Guest').length})` },
+              { id: 'Employee', label: am ? `የሰራተኞች ሪፖርት (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Employee').length})` : `Employees Report (${foundItems.filter((f) => resolveReportCategory(f, 'postedByRole') === 'Employee').length})` },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`btn ${reportCatFilter === cat.id ? 'btn-primary' : 'btn-outline'}`}
+                style={{ padding: '6px 12px', fontSize: 12 }}
+                onClick={() => setReportCatFilter(cat.id)}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+
           <div className="tw card" style={{ padding: 0 }}>
             <table>
               <thead>
                 <tr>
                   <th>{am ? 'ምስል / እቃ' : 'Photo / Item'}</th>
-                  <th>{am ? 'ቦታ እና ጥያቄ' : 'Location & Claim'}</th>
+                  <th>{am ? 'ምድብ / ቦታ እና ጥያቄ' : 'Category / Location & Claim'}</th>
                   <th>{am ? 'የተመደበ ኦፊሰር' : 'Assigned Officer'}</th>
                   <th>{am ? 'ሁኔታ' : 'Status'}</th>
                   <th>{am ? 'ተግባር' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody>
-                {foundItems.map((f) => (
+                {foundItems
+                  .filter((f) => reportCatFilter === 'ALL' || resolveReportCategory(f, 'postedByRole') === reportCatFilter)
+                  .map((f) => {
+                    const cat = resolveReportCategory(f, 'postedByRole');
+                    return (
                   <tr key={f._id}>
                     <td>
                       {f.imageUrl && <img src={resolveImageUrl(f.imageUrl)} alt="" className="admin-thumb" style={{ marginBottom: 4 }} />}
                       <b>{f.itemName}</b><br /><small className="muted">{f.category} · {f.description}</small>
                     </td>
                     <td>
-                      {f.foundLocation} ({f.foundDate})
-                      {f.claimedBy && <div className="admin-reply" style={{ marginTop: 4 }}>Claim: {f.claimedBy} ({f.claimPhone})</div>}
+                      <span className={`st ${cat === 'Passenger' ? 'Confirmed' : cat === 'Employee' ? 'Available' : 'Pending'}`} style={{ marginRight: 6 }}>
+                        {cat === 'Passenger' ? (am ? 'ተሳፋሪ' : 'Passengers') : cat === 'Employee' ? (am ? 'ሰራተኛ' : 'Employees') : (am ? 'እንግዳ' : 'Guests')}
+                      </span>
+                      {(f.transactionId || f.bookingId) && <code>{f.transactionId || f.bookingId}</code>}
+                      <div>{f.foundLocation} ({f.foundDate})</div>
+                      {f.claimedBy && (
+                        <div className="admin-reply" style={{ marginTop: 4 }}>
+                          {am ? 'ጠያቂ:' : 'Claim:'} {f.claimedBy} ({f.claimPhone})
+                          {f.claimTransactionId && <> · Txn: <code>{f.claimTransactionId}</code></>}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <select
@@ -319,11 +395,12 @@ export default function LostFoundOfficerPanel({ token, lostItems = [], foundItem
                         style={{ padding: '5px 10px', fontSize: 12 }}
                         onClick={() => authFetch(`/lost-found/admin/found/${f._id}`, { method: 'DELETE' }).then(onRefresh)}
                       >
-                        Delete
+                        {am ? 'ሰርዝ' : 'Delete'}
                       </button>
                     </td>
                   </tr>
-                ))}
+                    );
+                  })}
               </tbody>
             </table>
           </div>

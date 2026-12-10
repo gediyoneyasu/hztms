@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { API_URL, LOGO_URL, resolveImageUrl } from '../../utils/constants.js';
@@ -10,6 +11,7 @@ import LostFoundOfficerPanel from './panels/LostFoundOfficerPanel.jsx';
 import TicketOfficerPanel from './panels/TicketOfficerPanel.jsx';
 import ComplaintOfficerPanel from './panels/ComplaintOfficerPanel.jsx';
 import EmailSettingsPanel from './panels/EmailSettingsPanel.jsx';
+import ProfileSettingsPanel from '../../components/dashboard/ProfileSettingsPanel.jsx';
 import './Admin.css';
 
 export default function Admin() {
@@ -22,6 +24,7 @@ export default function Admin() {
 
   const [bookings, setBookings] = useState([]);
   const [bookingFilter, setBookingFilter] = useState('ALL');
+  const [selectedAdminTicket, setSelectedAdminTicket] = useState(null);
   const [schedules, setSchedules] = useState([]);
   const [scheduleDocs, setScheduleDocs] = useState([]);
   const [routes, setRoutes] = useState([]);
@@ -161,11 +164,17 @@ export default function Admin() {
     setMobileMenuOpen(false);
   };
 
-  // Bookings
+  // Bookings (Admin views all tickets & monitors Chapa statuses; online tickets auto-confirm via Chapa)
   const approveBooking = async (id, status) => {
-    await adminFetch(`/bookings/${id}`, { method: 'PUT', body: JSON.stringify({ status }) });
-    showSuccess(`Booking updated to ${status} & user notified.`);
-    fetchAll();
+    try {
+      const res = await adminFetch(`/bookings/${id}`, { method: 'PUT', body: JSON.stringify({ status }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Failed to update booking');
+      showSuccess(`Booking updated to ${status} & user notified.`);
+      fetchAll();
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
   // Routes (Add / Edit / Delete)
@@ -537,6 +546,9 @@ export default function Admin() {
         <button type="button" className={tab === 'emailSettings' ? 'active' : ''} onClick={() => selectTab('emailSettings')}>
           📧 {lang === 'am' ? 'የGmail ቅንብሮች' : 'Gmail Settings'}
         </button>
+        <button type="button" className={tab === 'profileHistory' ? 'active' : ''} onClick={() => selectTab('profileHistory')}>
+          👤 {lang === 'am' ? 'መገለጫ እና ታሪክ' : 'Profile & History'}
+        </button>
 
         <Link to="/walk-in" className="admin-walkin-link">
           🚶 {t('walkIn')} ↗
@@ -740,9 +752,9 @@ export default function Admin() {
                     filteredBookings.map((b) => (
                       <tr key={b._id}>
                         <td>
-                          <b>{b.ticketCode}</b>
+                          <b>{b.ticketCode || b.paymentReference || 'Pending Pay'}</b>
                           <br />
-                          <small className="muted">{b.travelDate || new Date(b.createdAt).toLocaleDateString()}</small>
+                          <small className="muted">ID: {String(b._id).slice(-6).toUpperCase()} · {b.travelDate || new Date(b.createdAt).toLocaleDateString()}</small>
                         </td>
                         <td>
                           {b.passengerName}
@@ -759,17 +771,24 @@ export default function Admin() {
                           <br />
                           <small className="chip">{b.bookingType || 'Online'} · {b.paymentMethod || 'Telebirr'}</small>
                         </td>
-                        <td><span className={`st ${b.status}`}>{b.status}</span></td>
+                        <td>
+                          <span className={`st ${b.status}`}>{b.status}</span>
+                          <div style={{ marginTop: 4 }}>
+                            <span className={`st ${b.paymentStatus === 'Paid' ? 'Confirmed' : b.paymentStatus === 'Failed' || b.paymentStatus === 'Cancelled' ? 'Cancelled' : 'Pending'}`} style={{ fontSize: 11 }}>
+                              {b.paymentStatus === 'Paid' ? 'PAID' : String(b.paymentStatus || 'UNPAID').toUpperCase()}
+                            </span>
+                          </div>
+                        </td>
                         <td>
                           <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                            {b.status !== 'Confirmed' && (
+                            {b.ticketCode && (
                               <button
                                 type="button"
                                 className="btn btn-primary"
                                 style={{ padding: '6px 12px', fontSize: '12px' }}
-                                onClick={() => approveBooking(b._id, 'Confirmed')}
+                                onClick={() => setSelectedAdminTicket(b)}
                               >
-                                {t('btnApprove')}
+                                🎫 View Ticket
                               </button>
                             )}
                             {b.status !== 'Cancelled' && (
@@ -1512,6 +1531,14 @@ export default function Admin() {
             <EmailSettingsPanel token={user?.token} onNotify={showSuccess} />
           </div>
         )}
+
+        {/* ADMIN PROFILE & ACTIVITY HISTORY */}
+        {tab === 'profileHistory' && (
+          <div className="admin-section">
+            <h1>👤 {lang === 'am' ? 'የአስተዳዳሪ መገለጫ እና ታሪክ' : 'Admin Profile & Activity History'}</h1>
+            <ProfileSettingsPanel />
+          </div>
+        )}
       </main>
 
       {/* Reply Modal */}
@@ -1537,6 +1564,54 @@ export default function Admin() {
             {saving ? 'Sending...' : 'Send Reply to User Account'}
           </button>
         </form>
+      </Modal>
+
+      {/* Admin View Generated Ticket Modal */}
+      <Modal open={!!selectedAdminTicket} onClose={() => setSelectedAdminTicket(null)}>
+        {selectedAdminTicket && (
+          <div style={{ textAlign: 'left' }}>
+            <div
+              style={{
+                padding: '9px 12px',
+                borderRadius: 10,
+                textAlign: 'center',
+                fontWeight: 900,
+                fontSize: 16,
+                letterSpacing: '0.08em',
+                marginBottom: 12,
+                background: selectedAdminTicket.paymentStatus === 'Paid' ? '#16a34a' : '#dc2626',
+                color: '#ffffff',
+              }}
+            >
+              {selectedAdminTicket.paymentStatus === 'Paid' ? '✅ PAID' : '⚠️ UNPAID'}
+            </div>
+            <h3 style={{ marginBottom: 8 }}>🎫 Ticket Details</h3>
+            <div style={{ border: '2px dashed var(--border)', borderRadius: 12, padding: 14, marginBottom: 14, lineHeight: 1.65 }}>
+              <div><b>Ticket ID:</b> <code>{selectedAdminTicket.ticketCode}</code></div>
+              <div><b>Booking ID:</b> <code>{selectedAdminTicket._id}</code></div>
+              {selectedAdminTicket.paymentReference && (
+                <div><b>Chapa Ref:</b> <code>{selectedAdminTicket.paymentReference}</code></div>
+              )}
+              <div><b>Passenger:</b> {selectedAdminTicket.passengerName} ({selectedAdminTicket.phone})</div>
+              <div><b>Route:</b> {selectedAdminTicket.scheduleId ? `${selectedAdminTicket.scheduleId.from || 'Hossana'} → ${selectedAdminTicket.scheduleId.to}` : 'N/A'}</div>
+              <div><b>Bus:</b> {selectedAdminTicket.scheduleId?.busId} · {selectedAdminTicket.scheduleId?.departure}</div>
+              <div><b>Travel Date:</b> {selectedAdminTicket.travelDate}</div>
+              <div><b>Seats:</b> {selectedAdminTicket.seatLabels?.length ? selectedAdminTicket.seatLabels.join(', ') : selectedAdminTicket.seats}</div>
+              <div><b>Payment:</b> {selectedAdminTicket.paymentMethod} ({selectedAdminTicket.paymentStatus}) · ETB {selectedAdminTicket.totalPrice}</div>
+              <div><b>Status:</b> {selectedAdminTicket.status}</div>
+              <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center' }}>
+                <QRCodeSVG
+                  value={selectedAdminTicket.qrCodeData || `HZTMS|${selectedAdminTicket.ticketCode}|${selectedAdminTicket.transactionId || ''}|${selectedAdminTicket.passengerName}|${selectedAdminTicket.travelDate}`}
+                  size={140}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" className="btn btn-primary" onClick={() => window.print()}>🖨️ Print</button>
+              <button type="button" className="btn btn-outline" onClick={() => setSelectedAdminTicket(null)}>Close</button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

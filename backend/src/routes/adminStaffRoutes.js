@@ -18,6 +18,13 @@ const {
   resendOfficerVerification,
   deleteOfficer,
 } = require('../controllers/adminStaffController');
+const {
+  getTripAssignments,
+  createTripAssignment,
+  updateTripAssignment,
+  getAdminDriverIncidents,
+  updateAdminDriverIncident,
+} = require('../controllers/tripAssignmentController');
 const { protect, admin } = require('../middleware/authMiddleware');
 
 const excelUpload = multer({
@@ -40,6 +47,13 @@ router.put('/drivers/:id', updateDriver);
 router.delete('/drivers/:id', deleteDriver);
 router.put('/drivers/invitations/:id/review', reviewDriverInvitation);
 router.delete('/drivers/invitations/:id', deleteDriverInvitation);
+
+// Admin Driver Trip Assignments & Driver Incident Reports
+router.get('/trip-assignments', getTripAssignments);
+router.post('/trip-assignments', createTripAssignment);
+router.put('/trip-assignments/:id', updateTripAssignment);
+router.get('/driver-incidents', getAdminDriverIncidents);
+router.put('/driver-incidents/:id', updateAdminDriverIncident);
 
 // Officers (LostFoundOfficer, TicketOfficer, ComplaintOfficer)
 router.get('/officers', getOfficers);

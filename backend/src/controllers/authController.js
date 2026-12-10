@@ -3,8 +3,16 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Booking = require('../models/Booking');
+const Complaint = require('../models/Complaint');
+const LostItem = require('../models/LostItem');
+const FoundItem = require('../models/FoundItem');
+const TripAssignment = require('../models/TripAssignment');
+const TripIncident = require('../models/TripIncident');
+const Message = require('../models/Message');
+const ActivityLog = require('../models/ActivityLog');
 const DriverInvitation = require('../models/DriverInvitation');
 const { notifyAdmin } = require('../services/notificationService');
+const { logActivity } = require('../services/activityService');
 const { sendEmail, getClientBaseUrl } = require('../services/emailService');
 const { isValidLettersName, isValidPhone, normalizeText } = require('../utils/validators');
 
@@ -413,6 +421,16 @@ const updateProfile = async (req, res) => {
     }
 
     await user.save();
+    await logActivity({
+      userId: user._id,
+      userEmail: user.email,
+      userRole: user.role,
+      category: 'Profile',
+      actionTitle_en: 'Profile details updated',
+      actionTitle_am: 'የመገለጫ መረጃ ተዘምኗል',
+      details_en: `Name: ${user.name}${user.phone ? ` · Phone: ${user.phone}` : ''}`,
+      status: 'Completed',
+    });
     res.json({
       ...sanitizeUser(user),
       token: generateToken(user._id),
@@ -443,7 +461,16 @@ const changePassword = async (req, res) => {
     user.password = await bcrypt.hash(newPassword, salt);
     user.mustChangePassword = false;
     await user.save();
-
+    await logActivity({
+      userId: user._id,
+      userEmail: user.email,
+      userRole: user.role,
+      category: 'Profile',
+      actionTitle_en: 'Account password changed',
+      actionTitle_am: 'የመለያ የይለፍ ቃል ተቀይሯል',
+      details_en: 'Password updated securely via profile settings.',
+      status: 'Completed',
+    });
     res.json({
       ok: true,
       message: 'Password updated successfully.',
@@ -494,6 +521,213 @@ const updateUserRole = async (req, res) => {
   }
 };
 
+const getProfileHistory = async (req, res) => {
+  try {
+    const user = req.user;
+    const email = String(user.email || '').trim().toLowerCase();
+    const emailRegex = new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+
+    const [
+      bookings,
+      officerBookings,
+      driverScans,
+      complaints,
+      lostItems,
+      foundItems,
+      tripAssignments,
+      tripIncidents,
+      messages,
+      activityLogs,
+    ] = await Promise.all([
+      Booking.find({ $or: [{ userId: user._id }, { userEmail: emailRegex }] }).populate('scheduleId').sort({ createdAt: -1 }),
+      ['TicketOfficer', 'Admin'].includes(user.role)
+        ? Booking.find({ $or: [{ servedBy: user.name }, { 'auditLog.byEmail': emailRegex }] }).populate('scheduleId').sort({ createdAt: -1 }).limit(40)
+        : Promise.resolve([]),
+      user.role === 'Driver'
+        ? Booking.find({ 'scanHistory.driverId': user._id }).populate('scheduleId').sort({ updatedAt: -1 }).limit(40)
+        : Promise.resolve([]),
+      Complaint.find({ $or: [{ userEmail: emailRegex }, { assignedToId: user._id }] }).sort({ createdAt: -1 }),
+      LostItem.find({ $or: [{ userEmail: emailRegex }, { assignedOfficerName: user.name }] }).sort({ createdAt: -1 }),
+      FoundItem.find({ $or: [{ userEmail: emailRegex }, { assignedOfficerName: user.name }] }).sort({ createdAt: -1 }),
+      user.role === 'Driver'
+        ? TripAssignment.find({ driverId: user._id }).sort({ createdAt: -1 })
+        : Promise.resolve([]),
+      user.role === 'Driver'
+        ? TripIncident.find({ driverId: user._id }).sort({ createdAt: -1 })
+        : Promise.resolve([]),
+      Message.find({ email: emailRegex }).sort({ createdAt: -1 }),
+      ActivityLog.find({ $or: [{ userId: user._id }, { userEmail: emailRegex }] }).sort({ createdAt: -1 }).limit(80),
+    ]);
+
+    const items = [];
+    const seenKeys = new Set();
+    const pushUnique = (entry) => {
+      if (seenKeys.has(entry.key)) return;
+      seenKeys.add(entry.key);
+      items.push(entry);
+    };
+
+    for (const b of bookings) {
+      const route = b.scheduleId ? `${b.scheduleId.from || 'Hossana'} → ${b.scheduleId.to}` : 'Trip';
+      const refLabel = b.ticketCode || b.paymentReference || String(b._id).slice(-6).toUpperCase();
+      const payLabel = b.paymentStatus === 'Paid' ? 'PAID' : String(b.paymentStatus || 'UNPAID').toUpperCase();
+      pushUnique({
+        key: `booking-${b._id}`,
+        category: 'Ticket',
+        title_en: b.ticketCode ? `Ticket ${b.ticketCode} (${route})` : `Booking ${refLabel} (${route})`,
+        title_am: b.ticketCode ? `ቲኬት ${b.ticketCode} (${route})` : `ቦታ ማስያዝ ${refLabel} (${route})`,
+        details_en: `Booking ID: ${String(b._id).slice(-8).toUpperCase()} · Seats: ${b.seatLabels?.join(', ') || b.seats} · Payment: ${payLabel} · ETB ${b.totalPrice || 0}`,
+        details_am: `መለያ: ${String(b._id).slice(-8).toUpperCase()} · መቀመጫ: ${b.seatLabels?.join(', ') || b.seats} · ክፍያ: ${b.paymentStatus === 'Paid' ? 'ተከፍሏል (PAID)' : payLabel} · ETB ${b.totalPrice || 0}`,
+        status: b.isUsed ? 'Used' : b.status,
+        relatedId: refLabel,
+        createdAt: b.createdAt,
+      });
+    }
+
+    for (const ob of officerBookings) {
+      const route = ob.scheduleId ? `${ob.scheduleId.from || 'Hossana'} → ${ob.scheduleId.to}` : 'Trip';
+      const obRef = ob.ticketCode || ob.paymentReference || String(ob._id).slice(-6).toUpperCase();
+      pushUnique({
+        key: `staff-booking-${ob._id}`,
+        category: 'Ticket',
+        title_en: `Processed Booking ${obRef} (${ob.passengerName})`,
+        title_am: `ቲኬት ተሰርቷል ${obRef} (${ob.passengerName})`,
+        details_en: `${route} · ${ob.bookingType} · ETB ${ob.totalPrice || 0} (${ob.paymentStatus === 'Paid' ? 'PAID' : 'UNPAID'})`,
+        details_am: `${route} · ${ob.bookingType} · ETB ${ob.totalPrice || 0}`,
+        status: ob.status,
+        relatedId: obRef,
+        createdAt: ob.createdAt,
+      });
+    }
+
+    for (const sb of driverScans) {
+      const myEntry = (sb.scanHistory || []).filter((s) => String(s.driverId) === String(user._id)).pop();
+      pushUnique({
+        key: `scan-${sb._id}-${myEntry?.scannedAt || sb.updatedAt}`,
+        category: 'Scan',
+        title_en: `Scanned Ticket ${sb.ticketCode} (${myEntry?.result || 'Verified'})`,
+        title_am: `ቲኬት ተፈትሿል ${sb.ticketCode} (${myEntry?.result || 'Verified'})`,
+        details_en: `${sb.passengerName} · ${sb.scheduleId?.from || 'Hossana'} → ${sb.scheduleId?.to || ''} · ${sb.paymentStatus === 'Paid' ? 'PAID' : 'UNPAID'}`,
+        details_am: `${sb.passengerName} · ${sb.scheduleId?.from || 'Hossana'} → ${sb.scheduleId?.to || ''}`,
+        status: myEntry?.result || 'Valid',
+        relatedId: sb.ticketCode,
+        createdAt: myEntry?.scannedAt || sb.updatedAt,
+      });
+    }
+
+    for (const t of tripAssignments) {
+      pushUnique({
+        key: `trip-${t._id}`,
+        category: 'Trip',
+        title_en: `Assigned Trip ${t.tripId}: ${t.departureLocation} → ${t.destination}`,
+        title_am: `የተመደበ ጉዞ ${t.tripId}: ${t.departureLocation} → ${t.destination}`,
+        details_en: `${t.travelDate} ${t.departureTime} · Bus ${t.busNumber} · Response: ${t.driverResponse}`,
+        details_am: `${t.travelDate} ${t.departureTime} · አውቶቡስ ${t.busNumber} · ምላሽ: ${t.driverResponse}`,
+        status: t.status,
+        relatedId: t.tripId,
+        createdAt: t.updatedAt || t.createdAt,
+      });
+    }
+
+    for (const inc of tripIncidents) {
+      pushUnique({
+        key: `inc-${inc._id}`,
+        category: 'Incident',
+        title_en: `Incident ${inc.incidentCode}: ${inc.category}`,
+        title_am: `ክስተት ${inc.incidentCode}: ${inc.category}`,
+        details_en: `${inc.tripNumber} (${inc.routeLabel}) — ${inc.description}`,
+        details_am: `${inc.tripNumber} (${inc.routeLabel}) — ${inc.description}`,
+        status: inc.status,
+        relatedId: inc.incidentCode,
+        createdAt: inc.createdAt,
+      });
+    }
+
+    for (const c of complaints) {
+      pushUnique({
+        key: `cmp-${c._id}`,
+        category: 'Complaint',
+        title_en: `Complaint ${c.complaintId}: ${c.subject}`,
+        title_am: `ቅሬታ ${c.complaintId}: ${c.subject}`,
+        details_en: `${c.category}${c.adminResponse ? ` · Reply: ${c.adminResponse}` : ''}`,
+        details_am: `${c.category}${c.adminResponse ? ` · ምላሽ: ${c.adminResponse}` : ''}`,
+        status: c.status,
+        relatedId: c.complaintId,
+        createdAt: c.createdAt,
+      });
+    }
+
+    for (const l of lostItems) {
+      pushUnique({
+        key: `lost-${l._id}`,
+        category: 'LostFound',
+        title_en: `Lost Item: ${l.itemName}`,
+        title_am: `የጠፋ እቃ: ${l.itemName}`,
+        details_en: `${l.lostLocation} (${l.lostDate}) · Ref: ${l.transactionId || l.bookingId}`,
+        details_am: `${l.lostLocation} (${l.lostDate}) · መለያ: ${l.transactionId || l.bookingId}`,
+        status: l.status,
+        relatedId: l.transactionId || l.bookingId,
+        createdAt: l.createdAt,
+      });
+    }
+
+    for (const f of foundItems) {
+      pushUnique({
+        key: `found-${f._id}`,
+        category: 'LostFound',
+        title_en: `Found Item: ${f.itemName}`,
+        title_am: `የተገኘ እቃ: ${f.itemName}`,
+        details_en: `${f.foundLocation} (${f.foundDate})`,
+        details_am: `${f.foundLocation} (${f.foundDate})`,
+        status: f.status,
+        relatedId: f.transactionId || f.bookingId || '',
+        createdAt: f.createdAt,
+      });
+    }
+
+    for (const m of messages) {
+      pushUnique({
+        key: `msg-${m._id}`,
+        category: 'Message',
+        title_en: `Message: ${m.subject || 'Support Request'}`,
+        title_am: `መልእክት: ${m.subject || 'የድጋፍ ጥያቄ'}`,
+        details_en: m.adminResponse ? `${m.message} · Reply: ${m.adminResponse}` : m.message,
+        details_am: m.adminResponse ? `${m.message} · ምላሽ: ${m.adminResponse}` : m.message,
+        status: m.status || 'Unread',
+        relatedId: '',
+        createdAt: m.createdAt,
+      });
+    }
+
+    for (const al of activityLogs) {
+      if (al.category === 'Scan' && seenKeys.size > 0) {
+        const dupScan = items.some((it) => it.category === 'Scan' && it.relatedId === al.relatedId && Math.abs(new Date(it.createdAt) - new Date(al.createdAt)) < 5000);
+        if (dupScan) continue;
+      }
+      pushUnique({
+        key: `log-${al._id}`,
+        category: al.category,
+        title_en: al.actionTitle_en,
+        title_am: al.actionTitle_am || al.actionTitle_en,
+        details_en: al.details_en,
+        details_am: al.details_am || al.details_en,
+        status: al.status,
+        relatedId: al.relatedId,
+        createdAt: al.createdAt,
+      });
+    }
+
+    items.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    res.json({
+      total: items.length,
+      items,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 function generateRandomToken() {
   return crypto.randomBytes(24).toString('hex');
 }
@@ -508,6 +742,7 @@ module.exports = {
   getProfile,
   updateProfile,
   changePassword,
+  getProfileHistory,
   getUsers,
   updateUserRole,
   generateRandomToken,

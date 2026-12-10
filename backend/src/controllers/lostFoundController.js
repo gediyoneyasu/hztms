@@ -3,33 +3,98 @@ const FoundItem = require('../models/FoundItem');
 const Booking = require('../models/Booking');
 const User = require('../models/User');
 const { notifyAdmin, notifyUser, notifyAllUsers } = require('../services/notificationService');
+const { logActivity } = require('../services/activityService');
+
+const EMPLOYEE_ROLES = ['Admin', 'Driver', 'TicketOfficer', 'LostFoundOfficer', 'ComplaintOfficer'];
+const SYSTEM_PLACEHOLDER_IDS = ['ADMIN-OFFICE', 'ADMIN-ADDED', 'DIRECT-REPORT', 'DRIVER-REPORT', 'STAFF-REPORT', 'N/A', ''];
+
+function isEmployeeRole(role) {
+  return EMPLOYEE_ROLES.includes(role);
+}
+
+async function findBookingByCodeOrTxn(rawCode) {
+  const code = String(rawCode || '').trim();
+  if (!code) return null;
+  const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(`^${escaped}$`, 'i');
+  return Booking.findOne({
+    $or: [{ ticketCode: regex }, { transactionId: regex }, { paymentReference: regex }],
+  });
+}
+
+function inferLostCategory(item) {
+  if (item.reportCategory && ['Passenger', 'Guest', 'Employee'].includes(item.reportCategory)) {
+    return item.reportCategory;
+  }
+  if (isEmployeeRole(item.reporterRole)) return 'Employee';
+  const ref = String(item.transactionId || item.bookingId || '').trim().toUpperCase();
+  if (ref && !SYSTEM_PLACEHOLDER_IDS.includes(ref)) return 'Passenger';
+  return 'Guest';
+}
+
+function inferFoundCategory(item) {
+  if (item.reportCategory && ['Passenger', 'Guest', 'Employee'].includes(item.reportCategory)) {
+    return item.reportCategory;
+  }
+  if (isEmployeeRole(item.postedByRole)) return 'Employee';
+  const ref = String(item.transactionId || item.bookingId || '').trim().toUpperCase();
+  if (ref && !SYSTEM_PLACEHOLDER_IDS.includes(ref)) return 'Passenger';
+  return 'Guest';
+}
 
 const createLostItem = async (req, res) => {
   try {
-    let { bookingId, userEmail, itemName, lostLocation, reporterName, reporterRole } = req.body;
+    let { bookingId, transactionId, userEmail, itemName, lostLocation, reporterName, reporterRole } = req.body;
+    const effectiveRole = req.user?.role || reporterRole || 'Passenger';
+    const isStaff = isEmployeeRole(effectiveRole);
+    const rawRef = String(transactionId || bookingId || '').trim().toUpperCase();
 
-    if (!bookingId || ['ADMIN-OFFICE', 'ADMIN-ADDED', 'DIRECT-REPORT', 'DRIVER-REPORT'].includes(bookingId)) {
-      bookingId = bookingId === 'ADMIN-ADDED' ? 'ADMIN-ADDED' : (bookingId || 'DIRECT-REPORT');
+    let resolvedBookingId = rawRef;
+    let resolvedTxnId = rawRef;
+    let reportCategory = 'Passenger';
+
+    if (isStaff) {
+      reportCategory = 'Employee';
+      if (!rawRef || SYSTEM_PLACEHOLDER_IDS.includes(rawRef)) {
+        resolvedBookingId = rawRef === 'ADMIN-ADDED' ? 'ADMIN-ADDED' : (rawRef || 'DRIVER-REPORT');
+        resolvedTxnId = '';
+      } else {
+        const booking = await findBookingByCodeOrTxn(rawRef);
+        if (booking) {
+          resolvedBookingId = booking.ticketCode;
+          resolvedTxnId = booking.transactionId || rawRef;
+        }
+      }
     } else {
-      const booking = await Booking.findOne({ ticketCode: bookingId });
-      if (!booking) return res.status(404).json({ message: 'Invalid Ticket ID. No booking found.' });
+      if (!rawRef || SYSTEM_PLACEHOLDER_IDS.includes(rawRef)) {
+        return res.status(400).json({ message: 'Transaction ID / Ticket ID is required to report a lost item.' });
+      }
+      const booking = await findBookingByCodeOrTxn(rawRef);
+      if (!booking) {
+        return res.status(404).json({ message: 'Invalid Transaction ID / Ticket ID. No matching booking found.' });
+      }
+      resolvedBookingId = booking.ticketCode;
+      resolvedTxnId = booking.transactionId || rawRef;
+      reportCategory = 'Passenger';
     }
 
-    const finalEmail = (userEmail || 'guest@example.com').trim().toLowerCase();
+    const finalEmail = (userEmail || req.user?.email || 'guest@example.com').trim().toLowerCase();
     const item = await LostItem.create({
       ...req.body,
-      bookingId,
-      reporterName: reporterName || finalEmail,
-      reporterRole: reporterRole || 'Passenger',
+      bookingId: resolvedBookingId,
+      transactionId: resolvedTxnId,
+      reporterName: reporterName || req.user?.name || finalEmail,
+      reporterRole: effectiveRole,
+      reportCategory,
       userEmail: finalEmail,
     });
 
-    if (bookingId !== 'ADMIN-ADDED') {
+    if (resolvedBookingId !== 'ADMIN-ADDED') {
       await notifyAdmin({
         type: 'lost_found',
-        title_en: `Lost Item Reported: ${itemName}`,
-        title_am: `የጠፋ እቃ ተመዝግቧል፡ ${itemName}`,
-        message_en: `Reported by ${finalEmail} (${item.contactPhone}) at ${lostLocation}.`,
+        title_en: `Lost Item Reported (${reportCategory}): ${itemName}`,
+        title_am: `የጠፋ እቃ ተመዝግቧል (${reportCategory})፡ ${itemName}`,
+        message_en: `Reported by ${finalEmail} (${item.contactPhone}) at ${lostLocation}. Ref: ${resolvedTxnId || resolvedBookingId}.`,
         message_am: `በ${finalEmail} (${item.contactPhone}) በ${lostLocation} የጠፋ እቃ ሪፖርት ተደርጓል።`,
         status: 'warning',
         relatedId: item._id.toString(),
@@ -40,9 +105,9 @@ const createLostItem = async (req, res) => {
       for (const off of officers) {
         await notifyUser(off.email, {
           type: 'lost_found',
-          title_en: `New Lost Item Report: ${itemName}`,
-          title_am: `አዲስ የጠፋ እቃ ሪፖርት፡ ${itemName}`,
-          message_en: `Location: ${lostLocation} · Contact: ${item.contactPhone}`,
+          title_en: `New Lost Item Report (${reportCategory}): ${itemName}`,
+          title_am: `አዲስ የጠፋ እቃ ሪፖርት (${reportCategory})፡ ${itemName}`,
+          message_en: `Location: ${lostLocation} · Contact: ${item.contactPhone} · Ref: ${resolvedTxnId || resolvedBookingId}`,
           message_am: `ቦታ፡ ${lostLocation} · ስልክ፡ ${item.contactPhone}`,
           status: 'warning',
           relatedId: item._id.toString(),
@@ -55,7 +120,7 @@ const createLostItem = async (req, res) => {
           type: 'lost_found',
           title_en: `Lost Item Report Received: ${itemName}`,
           title_am: `የጠፋ እቃ ሪፖርትዎ ደርሷል፡ ${itemName}`,
-          message_en: `We received your lost item report for "${itemName}". We will notify you on updates.`,
+          message_en: `We received your lost item report for "${itemName}" (Ref: ${resolvedTxnId || resolvedBookingId}). We will notify you on updates.`,
           message_am: `የ"${itemName}" የጠፋ እቃ ሪፖርትዎ ደርሶናል።`,
           status: 'info',
           relatedId: item._id.toString(),
@@ -72,7 +137,8 @@ const createLostItem = async (req, res) => {
 
 const getLostItems = async (req, res) => {
   try {
-    res.json(await LostItem.find().sort({ createdAt: -1 }));
+    const items = await LostItem.find().sort({ createdAt: -1 });
+    res.json(items.map((doc) => ({ ...doc.toObject(), reportCategory: inferLostCategory(doc) })));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -134,11 +200,46 @@ const deleteLostItem = async (req, res) => {
 
 const createFoundItem = async (req, res) => {
   try {
-    const role = req.body.postedByRole || 'User';
-    const isStaffPost = ['Admin', 'LostFoundOfficer'].includes(role) || req.body.isPublished === true;
+    const effectiveRole = req.user?.role || req.body.postedByRole || 'Guest';
+    const isStaff = isEmployeeRole(effectiveRole);
+    const isStaffPost = ['Admin', 'LostFoundOfficer'].includes(effectiveRole) || req.body.isPublished === true;
+
+    const rawRef = String(req.body.bookingId || req.body.transactionId || '').trim().toUpperCase();
+    let resolvedBookingId = '';
+    let resolvedTxnId = '';
+    let reportCategory = 'Guest';
+
+    if (isStaff) {
+      reportCategory = 'Employee';
+      if (rawRef && !SYSTEM_PLACEHOLDER_IDS.includes(rawRef)) {
+        const booking = await findBookingByCodeOrTxn(rawRef);
+        resolvedBookingId = booking ? booking.ticketCode : rawRef;
+        resolvedTxnId = booking ? (booking.transactionId || rawRef) : rawRef;
+      }
+    } else if (rawRef && !SYSTEM_PLACEHOLDER_IDS.includes(rawRef)) {
+      const booking = await findBookingByCodeOrTxn(rawRef);
+      if (!booking) {
+        return res.status(404).json({
+          message: 'Invalid Ticket / Transaction ID. Please enter a valid Ticket/Transaction ID or leave it blank for Guest reporting.',
+        });
+      }
+      resolvedBookingId = booking.ticketCode;
+      resolvedTxnId = booking.transactionId || rawRef;
+      reportCategory = 'Passenger';
+    } else {
+      reportCategory = 'Guest';
+    }
+
+    const allowedRoles = ['Passenger', 'Guest', 'User', 'Driver', 'TicketOfficer', 'LostFoundOfficer', 'ComplaintOfficer', 'Admin'];
+    const safeRole = allowedRoles.includes(effectiveRole) ? effectiveRole : 'Passenger';
+
     const item = await FoundItem.create({
       ...req.body,
-      postedByRole: ['User', 'Driver', 'LostFoundOfficer', 'Admin'].includes(role) ? role : 'User',
+      bookingId: resolvedBookingId,
+      transactionId: resolvedTxnId,
+      userEmail: (req.body.userEmail || req.user?.email || '').trim().toLowerCase(),
+      postedByRole: safeRole,
+      reportCategory,
       isPublished: isStaffPost,
       status: isStaffPost ? (req.body.status || 'Published') : 'Reported',
     });
@@ -157,9 +258,9 @@ const createFoundItem = async (req, res) => {
     } else {
       await notifyAdmin({
         type: 'lost_found',
-        title_en: `New Found Item Reported: ${item.itemName}`,
-        title_am: `አዲስ የተገኘ እቃ ሪፖርት ተደርጓል፡ ${item.itemName}`,
-        message_en: `Reported by ${item.foundBy} (${item.contactPhone}) at ${item.foundLocation}.`,
+        title_en: `New Found Item Reported (${reportCategory}): ${item.itemName}`,
+        title_am: `አዲስ የተገኘ እቃ ሪፖርት ተደርጓል (${reportCategory})፡ ${item.itemName}`,
+        message_en: `Reported by ${item.foundBy} (${item.contactPhone}) at ${item.foundLocation}.${resolvedBookingId ? ` Ticket: ${resolvedBookingId}` : ' (Guest Report)'}`,
         message_am: `በ${item.foundBy} (${item.contactPhone}) በ${item.foundLocation} የተገኘ እቃ ቀርቧል።`,
         status: 'info',
         relatedId: item._id.toString(),
@@ -170,8 +271,8 @@ const createFoundItem = async (req, res) => {
       for (const off of officers) {
         await notifyUser(off.email, {
           type: 'lost_found',
-          title_en: `New Found Item Reported: ${item.itemName}`,
-          title_am: `አዲስ የተገኘ እቃ ሪፖርት፡ ${item.itemName}`,
+          title_en: `New Found Item Report (${reportCategory}): ${item.itemName}`,
+          title_am: `አዲስ የተገኘ እቃ ሪፖርት (${reportCategory})፡ ${item.itemName}`,
           message_en: `Found at ${item.foundLocation} by ${item.foundBy}.`,
           message_am: `በ${item.foundLocation} ተገኝቷል።`,
           status: 'info',
@@ -203,7 +304,8 @@ const getFoundItems = async (req, res) => {
 
 const getAdminFoundItems = async (req, res) => {
   try {
-    res.json(await FoundItem.find().sort({ createdAt: -1 }));
+    const items = await FoundItem.find().sort({ createdAt: -1 });
+    res.json(items.map((doc) => ({ ...doc.toObject(), reportCategory: inferFoundCategory(doc) })));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -230,6 +332,20 @@ const updateFoundItemStatus = async (req, res) => {
       });
     }
 
+    if (req.user) {
+      await logActivity({
+        userId: req.user._id,
+        userEmail: req.user.email,
+        userRole: req.user.role,
+        category: 'LostFound',
+        actionTitle_en: `Updated Found Item: ${item.itemName}`,
+        actionTitle_am: `የተገኘ እቃ ዘምኗል: ${item.itemName}`,
+        details_en: `Status: ${item.status}${item.isPublished ? ' (Published)' : ''}`,
+        status: item.status,
+        relatedId: item._id.toString(),
+      });
+    }
+
     res.json(item);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -238,12 +354,22 @@ const updateFoundItemStatus = async (req, res) => {
 
 const claimFoundItem = async (req, res) => {
   try {
-    const { claimedBy, claimPhone, claimNote } = req.body;
+    const { claimedBy, claimPhone, claimNote, transactionId, claimTransactionId } = req.body;
+    const rawTxn = String(transactionId || claimTransactionId || '').trim().toUpperCase();
+    if (!rawTxn) {
+      return res.status(400).json({ message: 'Transaction ID / Ticket ID is required to claim a found item.' });
+    }
+    const booking = await findBookingByCodeOrTxn(rawTxn);
+    if (!booking) {
+      return res.status(404).json({ message: 'Invalid Transaction ID / Ticket ID. Please provide a valid booking reference.' });
+    }
+
     const item = await FoundItem.findById(req.params.id);
     if (!item) return res.status(404).json({ message: 'Item not found' });
 
-    item.claimedBy = claimedBy || 'Passenger';
+    item.claimedBy = claimedBy || req.user?.name || 'Passenger';
     item.claimPhone = claimPhone || '';
+    item.claimTransactionId = booking.transactionId || rawTxn;
     item.claimNote = claimNote || '';
     item.status = 'Claim Pending';
     await item.save();
@@ -252,8 +378,8 @@ const claimFoundItem = async (req, res) => {
       type: 'lost_found',
       title_en: `Found Item Claim Request: ${item.itemName}`,
       title_am: `የተገኘ እቃ መጠየቂያ ቀርቧል፡ ${item.itemName}`,
-      message_en: `${item.claimedBy} (${item.claimPhone}) requested to claim "${item.itemName}". Note: ${item.claimNote}`,
-      message_am: `${item.claimedBy} (${item.claimPhone}) "${item.itemName}" እቃን ለመውሰድ ጠይቋል።`,
+      message_en: `${item.claimedBy} (${item.claimPhone}, Txn ID: ${item.claimTransactionId}) requested to claim "${item.itemName}". Note: ${item.claimNote}`,
+      message_am: `${item.claimedBy} (${item.claimPhone} · ${item.claimTransactionId}) "${item.itemName}" እቃን ለመውሰድ ጠይቋል።`,
       status: 'warning',
       relatedId: item._id.toString(),
       adminTab: 'lostFoundPanel',
@@ -265,8 +391,8 @@ const claimFoundItem = async (req, res) => {
         type: 'lost_found',
         title_en: `Claim Request: ${item.itemName}`,
         title_am: `የእቃ መጠየቂያ፡ ${item.itemName}`,
-        message_en: `${item.claimedBy} (${item.claimPhone}) — ${item.claimNote}`,
-        message_am: `${item.claimedBy} (${item.claimPhone})`,
+        message_en: `${item.claimedBy} (${item.claimPhone}) · Txn ID: ${item.claimTransactionId} — ${item.claimNote}`,
+        message_am: `${item.claimedBy} (${item.claimPhone}) · ${item.claimTransactionId}`,
         status: 'warning',
         relatedId: item._id.toString(),
         link: '/lost-found-dashboard',
@@ -332,8 +458,8 @@ const getLostFoundOfficerOverview = async (req, res) => {
 
     res.json({
       stats,
-      lostItems,
-      foundItems,
+      lostItems: lostItems.map((doc) => ({ ...doc.toObject(), reportCategory: inferLostCategory(doc) })),
+      foundItems: foundItems.map((doc) => ({ ...doc.toObject(), reportCategory: inferFoundCategory(doc) })),
       officers,
       suggestedMatches: suggestedMatches.slice(0, 20),
     });
@@ -371,6 +497,20 @@ const matchLostAndFound = async (req, res) => {
         status: 'success',
         relatedId: lost._id.toString(),
         link: '/lost-found',
+      });
+    }
+
+    if (req.user) {
+      await logActivity({
+        userId: req.user._id,
+        userEmail: req.user.email,
+        userRole: req.user.role,
+        category: 'LostFound',
+        actionTitle_en: `Matched Lost (${lost.itemName}) & Found (${found.itemName})`,
+        actionTitle_am: `የጠፋ (${lost.itemName}) እና የተገኘ (${found.itemName}) ተዛምደዋል`,
+        details_en: `Notified ${lost.userEmail}`,
+        status: 'Matched',
+        relatedId: lost._id.toString(),
       });
     }
 

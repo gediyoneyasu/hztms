@@ -19,7 +19,9 @@ export default function LostFound() {
   const [tab, setTab] = useState(initialTab);
 
   const [ticketId, setTicketId] = useState('');
+  const [foundTicketId, setFoundTicketId] = useState('');
   const [error, setError] = useState('');
+  const [claimError, setClaimError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [image, setImage] = useState(null);
@@ -45,7 +47,8 @@ export default function LostFound() {
   const [claimItem, setClaimItem] = useState(null);
   const [claimForm, setClaimForm] = useState({
     claimedBy: user?.name || '',
-    claimPhone: '',
+    claimPhone: user?.phone || '',
+    transactionId: '',
     claimNote: '',
   });
 
@@ -64,6 +67,14 @@ export default function LostFound() {
 
   const submitLostItem = async (e) => {
     e.preventDefault();
+    if (!ticketId.trim()) {
+      setError(
+        lang === 'am'
+          ? 'የጠፋ እቃ ሪፖርት ለማቅረብ የግብይት መለያ / የቲኬት ኮድ ማስገባት ግዴታ ነው።'
+          : 'Transaction ID / Ticket ID is required to report a lost item.'
+      );
+      return;
+    }
     setSaving(true);
     setError('');
     setSuccessMsg('');
@@ -71,6 +82,7 @@ export default function LostFound() {
       let imageUrl = '';
       if (image) imageUrl = await uploadImage(image);
 
+      const cleanTxn = ticketId.trim().toUpperCase();
       const res = await fetch(`${API_URL}/lost-found/lost`, {
         method: 'POST',
         headers: {
@@ -79,7 +91,8 @@ export default function LostFound() {
         },
         body: JSON.stringify({
           ...lostForm,
-          bookingId: ticketId.trim().toUpperCase() || 'DIRECT-REPORT',
+          bookingId: cleanTxn,
+          transactionId: cleanTxn,
           userEmail: user.email,
           imageUrl,
         }),
@@ -112,6 +125,7 @@ export default function LostFound() {
       let imageUrl = '';
       if (image) imageUrl = await uploadImage(image);
 
+      const cleanFoundTxn = foundTicketId.trim().toUpperCase();
       const res = await fetch(`${API_URL}/lost-found/found`, {
         method: 'POST',
         headers: {
@@ -120,6 +134,8 @@ export default function LostFound() {
         },
         body: JSON.stringify({
           ...foundForm,
+          bookingId: cleanFoundTxn,
+          transactionId: cleanFoundTxn,
           userEmail: user.email,
           imageUrl,
         }),
@@ -133,6 +149,7 @@ export default function LostFound() {
           : 'Found item reported! Admin has been notified and will review before publishing.'
       );
       setFoundForm({ itemName: '', category: '', description: '', foundDate: '', foundLocation: '', foundBy: user?.name || '', contactPhone: '' });
+      setFoundTicketId('');
       setImage(null);
       e.target.reset();
     } catch (err) {
@@ -145,6 +162,15 @@ export default function LostFound() {
   const submitClaim = async (e) => {
     e.preventDefault();
     if (!claimItem) return;
+    setClaimError('');
+    if (!claimForm.transactionId.trim()) {
+      setClaimError(
+        lang === 'am'
+          ? 'እቃውን ለመጠየቅ የግብይት መለያ / የቲኬት ኮድ ማስገባት ግዴታ ነው።'
+          : 'Transaction ID / Ticket ID is required to claim a found item.'
+      );
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`${API_URL}/lost-found/found/${claimItem._id}/claim`, {
@@ -153,11 +179,16 @@ export default function LostFound() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${user.token}`,
         },
-        body: JSON.stringify(claimForm),
+        body: JSON.stringify({
+          ...claimForm,
+          transactionId: claimForm.transactionId.trim().toUpperCase(),
+        }),
       });
-      if (!res.ok) throw new Error('Claim submission failed');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || 'Claim submission failed');
       setClaimItem(null);
-      setClaimForm({ claimedBy: user?.name || '', claimPhone: '', claimNote: '' });
+      setClaimError('');
+      setClaimForm({ claimedBy: user?.name || '', claimPhone: user?.phone || '', transactionId: '', claimNote: '' });
       setSuccessMsg(
         lang === 'am'
           ? 'የእቃ መጠየቂያዎ ለአስተዳዳሪው ተልኳል!'
@@ -165,7 +196,7 @@ export default function LostFound() {
       );
       loadFoundItems();
     } catch (err) {
-      setError(err.message);
+      setClaimError(err.message);
     } finally {
       setSaving(false);
     }
@@ -226,12 +257,13 @@ export default function LostFound() {
           <h3 className="form-section-title">{t('lfTabLost')}</h3>
           <div className="form-grid">
             <div className="input-group">
-              <label>{t('lfTicketOpt')}</label>
+              <label>{lang === 'am' ? 'የግብይት መለያ / የቲኬት ኮድ *' : 'Transaction ID / Ticket ID *'}</label>
               <input
                 className="field"
-                placeholder="HZ-XXXXXX"
+                placeholder="TXN-XXXXXX or HZ-XXXXXX"
                 value={ticketId}
                 onChange={(e) => setTicketId(e.target.value.toUpperCase())}
+                required
               />
             </div>
             <div className="input-group">
@@ -330,6 +362,15 @@ export default function LostFound() {
               : 'Anyone can report a found item. Admin is notified immediately and reviews it before publishing.'}
           </p>
           <div className="form-grid">
+            <div className="input-group">
+              <label>{lang === 'am' ? 'የቲኬት / የግብይት መለያ (አማራጭ)' : 'Ticket ID / Transaction ID (Optional)'}</label>
+              <input
+                className="field"
+                placeholder={lang === 'am' ? 'ካለዎት ያስገቡ (ለተሳፋሪ ሪፖርት) ወይም ባዶ ይተዉት' : 'Optional: HZ-XXXXXX / TXN-XXXXXX (leave blank for Guest)'}
+                value={foundTicketId}
+                onChange={(e) => setFoundTicketId(e.target.value.toUpperCase())}
+              />
+            </div>
             <div className="input-group">
               <label>{t('lfItemName')}</label>
               <input
@@ -457,6 +498,7 @@ export default function LostFound() {
                           navigate('/auth?redirect=/lost-found?tab=view');
                           return;
                         }
+                        setClaimError('');
                         setClaimItem(item);
                       }}
                       disabled={item.status === 'Returned'}
@@ -477,12 +519,20 @@ export default function LostFound() {
         </div>
       )}
 
-      <Modal open={!!claimItem} onClose={() => setClaimItem(null)}>
+      <Modal open={!!claimItem} onClose={() => { setClaimItem(null); setClaimError(''); }}>
         <h3>{lang === 'am' ? 'የተገኘ እቃ ይጠይቁ' : 'Claim Found Item'}</h3>
         <p className="muted" style={{ margin: '6px 0 14px' }}>
           {claimItem?.itemName}
         </p>
+        {claimError && <div className="alert-error" style={{ marginBottom: 12 }}>{claimError}</div>}
         <form onSubmit={submitClaim} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <input
+            className="field"
+            placeholder={lang === 'am' ? 'የግብይት መለያ / የቲኬት ኮድ * (TXN-XXXXXX / HZ-XXXXXX)' : 'Transaction ID / Ticket ID * (TXN-XXXXXX / HZ-XXXXXX)'}
+            value={claimForm.transactionId}
+            onChange={(e) => setClaimForm({ ...claimForm, transactionId: e.target.value.toUpperCase() })}
+            required
+          />
           <input
             className="field"
             placeholder={lang === 'am' ? 'ሙሉ ስምዎ' : 'Your Full Name'}
