@@ -27,9 +27,23 @@ function splitFullName(fullName = '') {
   };
 }
 
-function getRequiredChapaUrls(merchantReference) {
-  const backendBase = String(process.env.BACKEND_URL || '').trim().replace(/\/+$/, '');
-  const frontendBase = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+function getRequiredChapaUrls(merchantReference, req = null) {
+  let backendBase = String(process.env.BACKEND_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+  if (!backendBase && req) {
+    const proto = String(req.headers?.['x-forwarded-proto'] || req.protocol || '').split(',')[0].trim().toLowerCase();
+    const host = String(req.headers?.['x-forwarded-host'] || req.get?.('host') || '').split(',')[0].trim();
+    if (proto === 'https' && host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
+      backendBase = `https://${host}`;
+    }
+  }
+
+  let frontendBase = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+  if (!frontendBase && req?.headers?.origin) {
+    const origin = String(req.headers.origin).trim().replace(/\/+$/, '');
+    if (/^https:\/\/(?!localhost\b|127\.0\.0\.1\b)/i.test(origin)) {
+      frontendBase = origin;
+    }
+  }
 
   if (!backendBase) {
     throw new Error('BACKEND_URL is not configured in backend environment.');
@@ -852,7 +866,7 @@ const initializeChapaPayment = async (req, res) => {
 
     const merchantReference = generateMerchantReference();
     const idempotencyKey = crypto.randomUUID();
-    const { callbackUrl, returnUrl } = getRequiredChapaUrls(merchantReference);
+    const { callbackUrl, returnUrl } = getRequiredChapaUrls(merchantReference, req);
 
     const customerName = splitFullName(booking.passengerName);
     const emailForChapa =
