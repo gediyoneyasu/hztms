@@ -38,7 +38,9 @@ export default function Booking() {
   const chapaRefParam = searchParams.get('payment_ref') || searchParams.get('trx_ref') || searchParams.get('tx_ref') || '';
 
   const [chapaVerifyState, setChapaVerifyState] = useState(null);
+  const [paymentSuccessInfo, setPaymentSuccessInfo] = useState(null);
   const autoVerifyKeyRef = useRef('');
+  const successTimerRef = useRef(null);
 
   const [search, setSearch] = useState({
     from: paramFrom,
@@ -72,7 +74,7 @@ export default function Booking() {
         const b = res.booking;
         const sched = b.scheduleId && typeof b.scheduleId === 'object' ? b.scheduleId : null;
         if (sched) setBus(sched);
-        setBooking({
+        const preparedBooking = {
           ...b,
           bus: sched,
           seats: Array.isArray(b.seatLabels) && b.seatLabels.length > 0
@@ -82,9 +84,21 @@ export default function Booking() {
           from: sched?.from || 'Hossana',
           to: sched?.to || '',
           payment: b.paymentMethod || 'Chapa',
-        });
+        };
         setChapaVerifyState(null);
-        setStep(5);
+        setPaymentSuccessInfo({
+          ref: b.paymentReference || ref,
+          amount: b.totalPrice,
+          currency: b.currency || 'ETB',
+          bookingId: b._id,
+          ticketCode: b.ticketCode,
+        });
+        if (successTimerRef.current) clearTimeout(successTimerRef.current);
+        successTimerRef.current = setTimeout(() => {
+          setPaymentSuccessInfo(null);
+          setBooking(preparedBooking);
+          setStep(5);
+        }, 3000);
       } else {
         setChapaVerifyState({
           loading: false,
@@ -478,11 +492,31 @@ export default function Booking() {
 
         {error && <div className="booking-error">{error}</div>}
 
+        {paymentSuccessInfo && step !== 5 && (
+          <div className="card" style={{ padding: '28px 24px', marginBottom: 20, textAlign: 'center', borderColor: '#86efac', background: '#f0fdf4' }}>
+            <div style={{ fontSize: 44, marginBottom: 8 }}>✅</div>
+            <h2 style={{ color: '#166534', marginBottom: 8 }}>
+              {lang === 'am' ? 'ክፍያ በተሳካ ሁኔታ ተፈጽሟል' : 'Payment Successful'}
+            </h2>
+            <p className="muted" style={{ marginBottom: 14 }}>
+              {lang === 'am'
+                ? 'ቲኬትዎ ተዘጋጅቷል። በጥቂት ሰከንዶች ውስጥ ወደ ኢ-ቲኬትዎ ይወሰዳሉ...'
+                : 'Your Chapa payment has been verified. Redirecting to your official E-Ticket...'}
+            </p>
+            <div style={{ display: 'inline-grid', gap: 6, textAlign: 'left', background: '#ffffff', border: '1px solid #bbf7d0', borderRadius: 10, padding: '12px 18px', fontSize: 13 }}>
+              <div><b>Payment Reference:</b> <code>{paymentSuccessInfo.ref}</code></div>
+              <div><b>Amount:</b> {paymentSuccessInfo.currency} {paymentSuccessInfo.amount}</div>
+              <div><b>Booking Reference:</b> <code>{paymentSuccessInfo.bookingId}</code></div>
+              <div><b>Ticket ID:</b> <code>{paymentSuccessInfo.ticketCode}</code></div>
+            </div>
+          </div>
+        )}
+
         {chapaVerifyState && step !== 5 && (
           <div className="card" style={{ padding: '20px 24px', marginBottom: 20, borderColor: chapaVerifyState.outcome === 'FAILED' || chapaVerifyState.outcome === 'CANCELLED' ? '#fecaca' : '#bfdbfe', background: chapaVerifyState.outcome === 'FAILED' || chapaVerifyState.outcome === 'CANCELLED' ? '#fef2f2' : '#eff6ff' }}>
             <h3 style={{ marginBottom: 6 }}>
               {chapaVerifyState.loading
-                ? (lang === 'am' ? '⏳ የቻፓ ክፍያ በማረጋገጥ ላይ...' : '⏳ Verifying Chapa Payment...')
+                ? (lang === 'am' ? '⏳ ክፍያ በማረጋገጥ ላይ...' : '⏳ Verifying Payment...')
                 : chapaVerifyState.outcome === 'PENDING'
                   ? (lang === 'am' ? '⌛ ክፍያ ገና በመጠባበቅ ላይ ነው' : '⌛ Payment Pending Verification')
                   : chapaVerifyState.outcome === 'AUTH_REQUIRED'
@@ -552,7 +586,7 @@ export default function Booking() {
           </div>
         )}
 
-        {step === 0 && !chapaVerifyState && (
+        {step === 0 && !chapaVerifyState && !paymentSuccessInfo && (
           <form className="card booking-form" onSubmit={searchBuses}>
             <h2>{t('search')}</h2>
             <div className="grid-2">

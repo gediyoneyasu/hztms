@@ -123,7 +123,11 @@ async function finalizeVerifiedBooking(booking, verifyRes, actorUser = null) {
   }
 
   if (rawStatus === 'SUCCESS') {
-    const amountMatches = Number.isFinite(verifiedAmountMinor) && verifiedAmountMinor === expectedMinor;
+    const serviceFeeMinor = Number(chapaData.service_fee || 0);
+    const netAmountMinor = Number.isFinite(verifiedAmountMinor) ? verifiedAmountMinor - serviceFeeMinor : NaN;
+    const amountMatches =
+      Number.isFinite(verifiedAmountMinor) &&
+      (verifiedAmountMinor === expectedMinor || (verifiedAmountMinor >= expectedMinor && netAmountMinor === expectedMinor));
     const currencyMatches = verifiedCurrency === String(booking.currency || 'ETB').toUpperCase();
     const refMatches =
       (verifiedMerchantRef && verifiedMerchantRef === booking.paymentReference) ||
@@ -951,7 +955,14 @@ const verifyChapaPayment = async (req, res) => {
       (booking.userId && booking.userId.toString() === req.user._id.toString()) ||
       (booking.userEmail && booking.userEmail.toLowerCase() === String(req.user.email || '').toLowerCase());
     if (!isOwner && !['Admin', 'TicketOfficer'].includes(req.user?.role)) {
-      return res.status(403).json({ message: 'You are not authorized to verify this payment.' });
+      return res.status(403).json({
+        message: 'You are not authorized to verify this payment.',
+        diagnostic: {
+          status: 403,
+          source: 'HZTMS_OWNERSHIP_CHECK',
+          reason: 'Authenticated user does not match the booking owner. Sign in with the same account used to create this booking.',
+        },
+      });
     }
 
     if (booking.paymentStatus === 'Paid' && booking.ticketCode) {
