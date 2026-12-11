@@ -145,9 +145,55 @@ async function verifyPayment(paymentReference) {
   return data;
 }
 
+async function getAvailablePaymentMethods() {
+  const { secretKey, baseUrl } = getChapaConfig();
+  const res = await fetch(`${baseUrl}/v2/payments/methods`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${secretKey}`,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return {
+      ok: false,
+      statusCode: res.status,
+      message: data?.message || `Failed to fetch Chapa payment methods (${res.status})`,
+      methods: [],
+      etbEnabledMethods: [],
+    };
+  }
+
+  const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+  const methods = rawList.map((m) => {
+    const etbConfig = m?.supported_currencies?.ETB;
+    const etbEnabled = Boolean(
+      m?.can_process_payments &&
+      etbConfig &&
+      (etbConfig?.countries?.ET?.is_enabled ?? etbConfig?.is_enabled ?? true)
+    );
+    return {
+      name: m?.name || '',
+      slug: m?.slug || '',
+      can_process_payments: Boolean(m?.can_process_payments),
+      etbEnabled,
+    };
+  });
+
+  return {
+    ok: true,
+    statusCode: res.status,
+    methods,
+    etbEnabledMethods: methods.filter((m) => m.etbEnabled),
+  };
+}
+
 module.exports = {
   assertValidHttpsUrl,
   toChapaEtbIntegerAmount,
   initializeHostedPayment,
   verifyPayment,
+  getAvailablePaymentMethods,
 };

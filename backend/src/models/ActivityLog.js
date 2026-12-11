@@ -6,7 +6,7 @@ const activityLogSchema = new mongoose.Schema({
   userRole: { type: String, default: 'Passenger' },
   category: {
     type: String,
-    enum: ['Ticket', 'Trip', 'Scan', 'Complaint', 'Incident', 'LostFound', 'Message', 'Profile', 'System'],
+    enum: ['Ticket', 'Trip', 'Scan', 'Complaint', 'Incident', 'LostFound', 'Message', 'Profile', 'System', 'UserManagement', 'Archive'],
     default: 'System',
   },
   actionTitle_en: { type: String, required: true },

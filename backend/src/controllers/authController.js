@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const { OAuth2Client } = require('google-auth-library');
 const User = require('../models/User');
 const Booking = require('../models/Booking');
 const Complaint = require('../models/Complaint');
@@ -19,6 +20,14 @@ const { isValidLettersName, isValidPhone, normalizeText } = require('../utils/va
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 };
+
+function hashToken(raw) {
+  return crypto.createHash('sha256').update(String(raw || '')).digest('hex');
+}
+
+function isValidEmailFormat(email) {
+  return /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(email || '').trim());
+}
 
 function sanitizeUser(user) {
   return {
@@ -58,6 +67,9 @@ const registerUser = async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
     const userExists = await User.findOne({ email: normalizedEmail });
     if (userExists) return res.status(400).json({ message: 'User already exists with this email' });
 
@@ -69,6 +81,8 @@ const registerUser = async (req, res) => {
 
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
+    const rawVerifyToken = crypto.randomBytes(32).toString('hex');
+    const hashedVerifyToken = hashToken(rawVerifyToken);
 
     const user = await User.create({
       name: name.trim(),
@@ -77,15 +91,34 @@ const registerUser = async (req, res) => {
       password: hashedPassword,
       phone: phone.trim(),
       role: 'Passenger',
-      status: 'Active',
-      isVerified: true,
+      status: 'PendingVerification',
+      isVerified: false,
+      verificationToken: hashedVerifyToken,
+      verificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      verificationLastSentAt: new Date(),
+      verificationAttempts: 0,
+      authProvider: 'local',
+    });
+
+    const verifyUrl = `${getClientBaseUrl(req)}/verify-account?token=${rawVerifyToken}`;
+    const mailRes = await sendEmail({
+      to: user.email,
+      subject: 'Verify your HZTMS Passenger Account',
+      html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="color:#0f172a;margin-bottom:8px;">Verify Your Email Address</h2>
+        <p>Hello <b>${user.name}</b>,</p>
+        <p>Thank you for registering with Hadiyaa Zone Transport Management System (HZTMS). Please verify your email address within 24 hours to activate your account:</p>
+        <p style="margin:24px 0;"><a href="${verifyUrl}" style="background:#16a34a;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;">Verify Email Account</a></p>
+        <p style="font-size:12px;color:#64748b;">Or copy this link: ${verifyUrl}</p>
+      </div>`,
+      text: `Hello ${user.name},\n\nVerify your HZTMS account by opening this link (valid for 24 hours):\n${verifyUrl}`,
     });
 
     await notifyAdmin({
       type: 'user',
       title_en: `New Passenger Registered: ${user.name}`,
       title_am: `አዲስ ተሳፋሪ ተመዝግቧል፡ ${user.name}`,
-      message_en: `${user.name} (${user.email}) registered as Passenger.`,
+      message_en: `${user.name} (${user.email}) registered as Passenger (awaiting email verification).`,
       message_am: `${user.name} (${user.email}) እንደ ተሳፋሪ ተመዝግቧል።`,
       status: 'info',
       relatedId: user._id.toString(),
@@ -93,8 +126,12 @@ const registerUser = async (req, res) => {
     });
 
     res.status(201).json({
-      ...sanitizeUser(user),
-      token: generateToken(user._id),
+      requiresVerification: true,
+      email: user.email,
+      emailSent: Boolean(mailRes?.sent),
+      message: mailRes?.sent
+        ? 'Account created! Please check your Gmail inbox and click the verification link to activate your account.'
+        : 'Account created! Verification email is pending (configure Gmail in Admin -> Email Settings if not received).',
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -117,13 +154,23 @@ const loginUser = async (req, res) => {
       return res.status(401).json({ message: 'Invalid email/username or password' });
     }
 
+    if (user.status === 'Blocked' || user.isBlocked) {
+      return res.status(403).json({
+        message: user.blockedReason
+          ? `Your account has been blocked: ${user.blockedReason}`
+          : 'Your account has been blocked by the administrator.',
+      });
+    }
+
     if (user.status === 'Suspended') {
       return res.status(403).json({ message: 'Your account is suspended. Please contact the administrator.' });
     }
 
     if (!user.isVerified || user.status === 'PendingVerification') {
       return res.status(403).json({
-        message: 'Email verification required. Open the activation link sent to your Gmail to create your username and password.',
+        requiresVerification: true,
+        email: user.email,
+        message: 'Email verification required. Please check your email and click the verification link before signing in.',
       });
     }
 
@@ -148,12 +195,38 @@ const verifyEmailToken = async (req, res) => {
     const { token } = req.params;
     if (!token) return res.status(400).json({ message: 'Verification token is required' });
 
-    const user = await User.findOne({ verificationToken: token });
+    const hashed = hashToken(token);
+    const user = await User.findOne({
+      $or: [{ verificationToken: token }, { verificationToken: hashed }],
+    });
     if (!user) {
       return res.status(404).json({ message: 'Invalid or already used verification link.' });
     }
     if (user.verificationExpires && user.verificationExpires < new Date()) {
-      return res.status(400).json({ message: 'Verification link has expired. Ask Admin to resend the invitation link.' });
+      return res.status(400).json({
+        expired: true,
+        email: user.email,
+        message: 'Verification link has expired. Please request a new verification email.',
+      });
+    }
+
+    if (user.role === 'Passenger') {
+      user.isVerified = true;
+      user.status = 'Active';
+      user.verificationToken = '';
+      user.verificationExpires = undefined;
+      user.verificationAttempts = 0;
+      await user.save();
+      return res.json({
+        ok: true,
+        verified: true,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+        requiresCredentialSetup: false,
+        message: 'Email verified successfully! You can now sign in.',
+      });
     }
 
     res.json({
@@ -166,6 +239,212 @@ const verifyEmailToken = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+const resendVerification = async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!isValidEmailFormat(email)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.json({ message: 'If an unverified account exists, a verification link has been sent.' });
+    }
+    if (user.isVerified && user.status !== 'PendingVerification') {
+      return res.status(400).json({ message: 'This email is already verified. You can sign in.' });
+    }
+    if (user.verificationLastSentAt && Date.now() - new Date(user.verificationLastSentAt).getTime() < 60 * 1000) {
+      const waitSec = Math.ceil((60 * 1000 - (Date.now() - new Date(user.verificationLastSentAt).getTime())) / 1000);
+      return res.status(429).json({ message: `Please wait ${waitSec}s before requesting another verification email.` });
+    }
+    if ((user.verificationAttempts || 0) >= 5) {
+      return res.status(429).json({ message: 'Too many verification attempts. Please try again later or contact support.' });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    user.verificationToken = hashToken(rawToken);
+    user.verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    user.verificationLastSentAt = new Date();
+    user.verificationAttempts = (user.verificationAttempts || 0) + 1;
+    await user.save();
+
+    const verifyUrl = `${getClientBaseUrl(req)}/verify-account?token=${rawToken}`;
+    await sendEmail({
+      to: user.email,
+      subject: 'Verify your HZTMS Passenger Account',
+      html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2>Verify Your Email Address</h2>
+        <p>Hello <b>${user.name}</b>, click below to verify your HZTMS account:</p>
+        <p style="margin:20px 0;"><a href="${verifyUrl}" style="background:#16a34a;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;">Verify Email Account</a></p>
+        <p style="font-size:12px;color:#64748b;">Link: ${verifyUrl}</p>
+      </div>`,
+      text: `Verify your HZTMS account: ${verifyUrl}`,
+    });
+
+    res.json({ message: 'A new verification link has been sent to your email address.' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const forgotPassword = async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!isValidEmailFormat(email)) {
+      return res.status(400).json({ message: 'Please enter a valid email address.' });
+    }
+
+    const genericMsg = 'If an account exists, a password reset link has been sent.';
+    const user = await User.findOne({ email });
+    if (!user || user.status === 'Blocked' || user.isBlocked || user.status === 'Suspended') {
+      return res.json({ message: genericMsg });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    user.passwordResetToken = hashToken(rawToken);
+    user.passwordResetExpires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+    await user.save();
+
+    const resetUrl = `${getClientBaseUrl(req)}/reset-password?token=${rawToken}`;
+    await sendEmail({
+      to: user.email,
+      subject: 'HZTMS Password Reset (Expires in 15 Minutes)',
+      html: `<div style="font-family:sans-serif;max-width:560px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2>Reset Your Password</h2>
+        <p>Hello <b>${user.name}</b>,</p>
+        <p>We received a request to reset your HZTMS password. This link is valid for <b>15 minutes</b> and can only be used once:</p>
+        <p style="margin:24px 0;"><a href="${resetUrl}" style="background:#2563eb;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:700;">Reset Password</a></p>
+        <p style="font-size:12px;color:#64748b;">If you did not request this, ignore this email. Link: ${resetUrl}</p>
+      </div>`,
+      text: `Reset your HZTMS password (valid 15 minutes): ${resetUrl}`,
+    });
+
+    res.json({ message: genericMsg });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const resetPassword = async (req, res) => {
+  try {
+    const { token } = req.params;
+    const { password, confirmPassword } = req.body;
+    if (!token) return res.status(400).json({ message: 'Reset token is required.' });
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ message: 'New password must be at least 6 characters.' });
+    }
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return res.status(400).json({ message: 'Passwords do not match.' });
+    }
+
+    const hashed = hashToken(token);
+    const user = await User.findOne({
+      passwordResetToken: hashed,
+      passwordResetExpires: { $gt: new Date() },
+    });
+    if (!user) {
+      return res.status(400).json({ message: 'Password reset link is invalid or has expired.' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(String(password), salt);
+    user.passwordResetToken = '';
+    user.passwordResetExpires = undefined;
+    user.mustChangePassword = false;
+    if (!user.isVerified && user.role === 'Passenger') {
+      user.isVerified = true;
+      user.status = 'Active';
+    }
+    await user.save();
+
+    res.json({ message: 'Password reset successful! You can now sign in with your new password.' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const getGoogleConfig = (req, res) => {
+  res.json({ clientId: String(process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim() });
+};
+
+const googleAuth = async (req, res) => {
+  try {
+    const { idToken } = req.body;
+    if (!idToken) {
+      return res.status(400).json({ message: 'Google ID token is required.' });
+    }
+    const clientId = String(process.env.GOOGLE_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '').trim();
+    if (!clientId) {
+      return res.status(500).json({ message: 'GOOGLE_CLIENT_ID is not configured on the backend.' });
+    }
+
+    const client = new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({
+      idToken,
+      audience: clientId,
+    });
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || !payload.email_verified) {
+      return res.status(401).json({ message: 'Google email is not verified.' });
+    }
+
+    const email = String(payload.email).trim().toLowerCase();
+    let user = await User.findOne({ email });
+
+    if (user) {
+      if (user.status === 'Blocked' || user.isBlocked) {
+        return res.status(403).json({
+          message: user.blockedReason
+            ? `Your account has been blocked: ${user.blockedReason}`
+            : 'Your account has been blocked by the administrator.',
+        });
+      }
+      if (user.status === 'Suspended') {
+        return res.status(403).json({ message: 'Your account is suspended. Please contact the administrator.' });
+      }
+      if (!user.googleId) user.googleId = payload.sub;
+      if (!user.isVerified || user.status === 'PendingVerification') {
+        user.isVerified = true;
+        user.status = 'Active';
+        user.verificationToken = '';
+        user.verificationExpires = undefined;
+      }
+      await user.save();
+    } else {
+      const randomSecret = crypto.randomBytes(32).toString('hex');
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(randomSecret, salt);
+      user = await User.create({
+        name: String(payload.name || email.split('@')[0]).trim(),
+        email,
+        password: hashedPassword,
+        role: 'Passenger',
+        status: 'Active',
+        isVerified: true,
+        googleId: payload.sub,
+        authProvider: 'google',
+      });
+      await notifyAdmin({
+        type: 'user',
+        title_en: `New Google Passenger: ${user.name}`,
+        title_am: `አዲስ የGoogle ተሳፋሪ፡ ${user.name}`,
+        message_en: `${user.name} (${user.email}) signed up with Google.`,
+        message_am: `${user.name} (${user.email}) በGoogle ተመዝግቧል።`,
+        status: 'info',
+        relatedId: user._id.toString(),
+        adminTab: 'users',
+      });
+    }
+
+    res.json({
+      ...sanitizeUser(user),
+      token: generateToken(user._id),
+    });
+  } catch (error) {
+    res.status(401).json({ message: error.message || 'Google authentication failed.' });
   }
 };
 
@@ -521,6 +800,140 @@ const updateUserRole = async (req, res) => {
   }
 };
 
+const blockUser = async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) {
+      return res.status(400).json({ message: 'A reason is required to block a user.' });
+    }
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ message: 'Administrators cannot block their own account.' });
+    }
+
+    const target = await User.findById(req.params.id).select('-password');
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+
+    if (target.role === 'Admin') {
+      const activeAdmins = await User.countDocuments({
+        role: 'Admin',
+        status: 'Active',
+        isBlocked: { $ne: true },
+        _id: { $ne: target._id },
+      });
+      if (activeAdmins < 1) {
+        return res.status(400).json({ message: 'Cannot block the last active administrator.' });
+      }
+    }
+
+    target.status = 'Blocked';
+    target.isBlocked = true;
+    target.blockedReason = reason;
+    target.blockedAt = new Date();
+    target.blockedBy = req.user._id;
+    await target.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'UserManagement',
+      actionTitle_en: `Blocked User ${target.email}`,
+      actionTitle_am: `ተጠቃሚ ታግዷል ${target.email}`,
+      details_en: `Admin ${req.user.email} blocked ${target.name} (${target.role}). Reason: ${reason}`,
+      status: 'Blocked',
+      relatedId: target._id.toString(),
+    });
+
+    await sendEmail({
+      to: target.email,
+      subject: 'HZTMS Account Blocked',
+      html: `<p>Hello <b>${target.name}</b>,</p><p>Your HZTMS account has been blocked by an administrator.</p><p><b>Reason:</b> ${reason}</p>`,
+      text: `Hello ${target.name}, your HZTMS account has been blocked. Reason: ${reason}`,
+    }).catch(() => {});
+
+    res.json({ message: `User ${target.name} has been blocked.`, user: target });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const unblockUser = async (req, res) => {
+  try {
+    const target = await User.findById(req.params.id).select('-password');
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+
+    target.status = target.isVerified ? 'Active' : 'PendingVerification';
+    target.isBlocked = false;
+    target.blockedReason = '';
+    target.blockedAt = undefined;
+    target.blockedBy = undefined;
+    await target.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'UserManagement',
+      actionTitle_en: `Unblocked User ${target.email}`,
+      actionTitle_am: `የተጠቃሚ እገዳ ተነስቷል ${target.email}`,
+      details_en: `Admin ${req.user.email} unblocked ${target.name} (${target.role}).`,
+      status: 'Active',
+      relatedId: target._id.toString(),
+    });
+
+    await sendEmail({
+      to: target.email,
+      subject: 'HZTMS Account Restored',
+      html: `<p>Hello <b>${target.name}</b>,</p><p>Your HZTMS account access has been restored by an administrator. You can now sign in.</p>`,
+      text: `Hello ${target.name}, your HZTMS account access has been restored.`,
+    }).catch(() => {});
+
+    res.json({ message: `User ${target.name} has been unblocked.`, user: target });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const deleteUser = async (req, res) => {
+  try {
+    if (String(req.params.id) === String(req.user._id)) {
+      return res.status(400).json({ message: 'Administrators cannot remove their own account.' });
+    }
+    const target = await User.findById(req.params.id).select('-password');
+    if (!target) return res.status(404).json({ message: 'User not found.' });
+
+    if (target.role === 'Admin') {
+      const activeAdmins = await User.countDocuments({
+        role: 'Admin',
+        status: 'Active',
+        isBlocked: { $ne: true },
+        _id: { $ne: target._id },
+      });
+      if (activeAdmins < 1) {
+        return res.status(400).json({ message: 'Cannot remove the last active administrator.' });
+      }
+    }
+
+    await User.findByIdAndDelete(target._id);
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'UserManagement',
+      actionTitle_en: `Removed User ${target.email}`,
+      actionTitle_am: `ተጠቃሚ ተወግዷል ${target.email}`,
+      details_en: `Admin ${req.user.email} removed ${target.name} (${target.role}).`,
+      status: 'Deleted',
+      relatedId: target._id.toString(),
+    });
+
+    res.json({ message: `User ${target.name} (${target.email}) has been removed.` });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 const getProfileHistory = async (req, res) => {
   try {
     const user = req.user;
@@ -736,6 +1149,11 @@ module.exports = {
   registerUser,
   loginUser,
   verifyEmailToken,
+  resendVerification,
+  forgotPassword,
+  resetPassword,
+  getGoogleConfig,
+  googleAuth,
   completeOfficerSetup,
   getDriverInvitation,
   completeDriverInvitation,
@@ -745,6 +1163,9 @@ module.exports = {
   getProfileHistory,
   getUsers,
   updateUserRole,
+  blockUser,
+  unblockUser,
+  deleteUser,
   generateRandomToken,
   sendEmail,
   getClientBaseUrl,

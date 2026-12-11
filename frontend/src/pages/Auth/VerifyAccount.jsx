@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { API_URL } from '../../utils/constants';
 import './Auth.css';
 
 export default function VerifyAccount() {
-  const { token } = useParams();
+  const { token: paramToken } = useParams();
+  const [searchParams] = useSearchParams();
+  const token = paramToken || searchParams.get('token') || '';
   const [loading, setLoading] = useState(true);
   const [info, setInfo] = useState(null);
   const [error, setError] = useState('');
@@ -83,10 +85,22 @@ export default function VerifyAccount() {
   return (
     <div className="wrap s auth-wrap">
       <div className="card auth-card" style={{ maxWidth: 480 }}>
-        <h2>Staff Account Verification</h2>
+        <h2>Account Verification</h2>
 
         {loading && (
-          <p className="muted" style={{ marginTop: 12 }}>Validating your invitation link...</p>
+          <p className="muted" style={{ marginTop: 12 }}>Validating your verification link...</p>
+        )}
+
+        {!loading && info?.verified && !info?.requiresCredentialSetup && (
+          <div style={{ padding: '14px 16px', borderRadius: 10, background: '#ecfdf5', color: '#065f46', margin: '14px 0 16px', border: '1px solid #a7f3d0' }}>
+            <strong>Email Verified!</strong>
+            <p style={{ margin: '6px 0 12px', fontSize: 14 }}>
+              {info.message || 'Your passenger account is now active. You can sign in.'}
+            </p>
+            <Link to="/auth" className="btn btn-primary auth-btn">
+              Sign In Now
+            </Link>
+          </div>
         )}
 
         {!loading && error && !info && (

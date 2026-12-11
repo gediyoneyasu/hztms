@@ -12,6 +12,13 @@ const protect = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const user = await User.findById(decoded.id).select('-password');
     if (!user) return res.status(401).json({ message: 'User account not found' });
+    if (user.status === 'Blocked' || user.isBlocked) {
+      return res.status(403).json({
+        message: user.blockedReason
+          ? `Your account has been blocked: ${user.blockedReason}`
+          : 'Your account has been blocked by the administrator.',
+      });
+    }
     if (user.status === 'Suspended') {
       return res.status(403).json({ message: 'Your account has been suspended. Contact administrator.' });
     }

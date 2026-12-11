@@ -1,5 +1,10 @@
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const XLSX = require('xlsx');
 const Booking = require('../models/Booking');
+const BookingBackup = require('../models/BookingBackup');
+const Complaint = require('../models/Complaint');
 const Schedule = require('../models/Schedule');
 const User = require('../models/User');
 const { generateCode } = require('../utils/generateCode');
@@ -11,6 +16,7 @@ const {
   toChapaEtbIntegerAmount,
   initializeHostedPayment,
   verifyPayment,
+  getAvailablePaymentMethods,
 } = require('../services/chapaService');
 
 function generateMerchantReference() {
@@ -1089,12 +1095,595 @@ const chapaCallback = async (req, res) => {
   }
 };
 
+const getChapaMethodsDiagnostic = async (req, res) => {
+  try {
+    const result = await getAvailablePaymentMethods();
+    return res.status(result.ok ? 200 : (result.statusCode || 502)).json(result);
+  } catch (error) {
+    return res.status(500).json({ ok: false, message: error.message });
+  }
+};
+
+const BACKUP_DIR = path.resolve(__dirname, '../../storage/backups');
+
+function buildHistoryMongoQuery({ startDate, endDate, bookingStatus, paymentStatus }) {
+  const query = {};
+  if (startDate || endDate) {
+    query.createdAt = {};
+    if (startDate) query.createdAt.$gte = new Date(`${startDate}T00:00:00.000Z`);
+    if (endDate) query.createdAt.$lte = new Date(`${endDate}T23:59:59.999Z`);
+  }
+  if (bookingStatus && bookingStatus !== 'ALL') query.status = bookingStatus;
+  if (paymentStatus && paymentStatus !== 'ALL') query.paymentStatus = paymentStatus;
+  return query;
+}
+
+function filterHistoryInMemory(list, { passenger = '', trip = '' }) {
+  let out = list;
+  if (passenger && passenger.trim()) {
+    const pTerm = passenger.trim().toLowerCase();
+    out = out.filter((b) =>
+      [b.passengerName, b.userEmail, b.phone]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(pTerm))
+    );
+  }
+  if (trip && trip.trim()) {
+    const tTerm = trip.trim().toLowerCase();
+    out = out.filter((b) =>
+      [b.scheduleId?.from, b.scheduleId?.to, b.scheduleId?.busId]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(tTerm))
+    );
+  }
+  return out;
+}
+
+const getBookingHistory = async (req, res) => {
+  try {
+    const {
+      startDate = '',
+      endDate = '',
+      bookingStatus = 'ALL',
+      paymentStatus = 'ALL',
+      passenger = '',
+      trip = '',
+      page = 1,
+      limit = 25,
+    } = req.query;
+
+    const query = buildHistoryMongoQuery({ startDate, endDate, bookingStatus, paymentStatus });
+    const raw = await Booking.find(query).populate('scheduleId').sort({ createdAt: -1 });
+    const filtered = filterHistoryInMemory(raw, { passenger, trip });
+
+    const pageNum = Math.max(1, Number(page) || 1);
+    const limitNum = Math.min(200, Math.max(1, Number(limit) || 25));
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limitNum));
+    const startIdx = (pageNum - 1) * limitNum;
+    const items = filtered.slice(startIdx, startIdx + limitNum);
+    const estimatedBytes = Buffer.byteLength(JSON.stringify(filtered), 'utf8');
+
+    res.json({
+      items,
+      allMatchingIds: filtered.map((b) => b._id),
+      total,
+      page: pageNum,
+      totalPages,
+      estimatedBytes,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const exportBookingHistoryBackup = async (req, res) => {
+  try {
+    const { ids = [], filters = {} } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: 'Select at least one booking record to export.' });
+    }
+
+    const records = await Booking.find({ _id: { $in: ids } })
+      .populate('scheduleId')
+      .sort({ createdAt: -1 });
+
+    if (records.length === 0) {
+      return res.status(404).json({ message: 'No matching booking records found to export.' });
+    }
+
+    const rows = records.map((b) => ({
+      'Booking ID': String(b._id),
+      'Booking Reference': b.paymentReference || b.ticketCode || String(b._id).slice(-8).toUpperCase(),
+      'Passenger Name': b.passengerName || '',
+      'Passenger Email': b.userEmail || '',
+      'Passenger Phone': b.phone || '',
+      'Trip Origin': b.scheduleId?.from || 'Hossana',
+      'Trip Destination': b.scheduleId?.to || '',
+      'Travel Date': b.travelDate || '',
+      'Departure Time': b.scheduleId?.departure || '',
+      'Seat Number': Array.isArray(b.seatLabels) && b.seatLabels.length ? b.seatLabels.join(', ') : String(b.seats || 1),
+      'Bus Information': b.scheduleId ? `${b.scheduleId.busId || ''} (${b.scheduleId.busType || 'Standard'})` : '',
+      'Booking Date': b.createdAt ? new Date(b.createdAt).toISOString() : '',
+      'Booking Status': b.status || '',
+      'Payment Status': b.paymentStatus || '',
+      'Payment Reference': b.paymentReference || b.transactionId || '',
+      'Payment Amount (ETB)': Number(b.totalPrice || 0),
+      'Ticket ID': b.ticketCode || '',
+      'Cancellation / Rejection Reason': (b.auditLog || []).find((a) => /cancel|reject|fail|mismatch/i.test(a.action || ''))?.note || '',
+    }));
+
+    const metaRows = [
+      { Field: 'Export Date (UTC)', Value: new Date().toISOString() },
+      { Field: 'Administrator', Value: `${req.user.name} (${req.user.email})` },
+      { Field: 'Start Date Filter', Value: filters.startDate || 'All' },
+      { Field: 'End Date Filter', Value: filters.endDate || 'All' },
+      { Field: 'Booking Status Filter', Value: filters.bookingStatus || 'ALL' },
+      { Field: 'Payment Status Filter', Value: filters.paymentStatus || 'ALL' },
+      { Field: 'Total Exported Records', Value: records.length },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    const wsData = XLSX.utils.json_to_sheet(rows);
+    const wsMeta = XLSX.utils.json_to_sheet(metaRows);
+    XLSX.utils.book_append_sheet(wb, wsData, 'Booking History');
+    XLSX.utils.book_append_sheet(wb, wsMeta, 'Backup Metadata');
+
+    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
+    const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+    const createdDates = records.map((r) => new Date(r.createdAt).toISOString().slice(0, 10)).sort();
+    const dateRangeStart = filters.startDate || createdDates[0] || '';
+    const dateRangeEnd = filters.endDate || createdDates[createdDates.length - 1] || '';
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getUTCFullYear()}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}_${pad(now.getUTCHours())}-${pad(now.getUTCMinutes())}`;
+    const filename = `HZTMS_Booking_History_Backup_${stamp}_${crypto.randomBytes(2).toString('hex')}.xlsx`;
+
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const filePath = path.join(BACKUP_DIR, filename);
+    fs.writeFileSync(filePath, buffer);
+
+    const backup = await BookingBackup.create({
+      filename,
+      adminId: req.user._id,
+      adminEmail: req.user.email,
+      filters: {
+        startDate: filters.startDate || '',
+        endDate: filters.endDate || '',
+        bookingStatus: filters.bookingStatus || 'ALL',
+        paymentStatus: filters.paymentStatus || 'ALL',
+        passenger: filters.passenger || '',
+        trip: filters.trip || '',
+      },
+      recordIds: records.map((r) => r._id),
+      recordCount: records.length,
+      fileSizeBytes: buffer.length,
+      filePath,
+      fileData: buffer,
+      sha256,
+      dateRangeStart,
+      dateRangeEnd,
+      verifiedAt: new Date(),
+      cleanupStage: 'Exported',
+      status: 'Valid',
+    });
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'Archive',
+      actionTitle_en: `Exported Booking Backup (${records.length} records)`,
+      actionTitle_am: `የቦታ ማስያዣ መጠባበቂያ ተወስዷል (${records.length})`,
+      details_en: `File: ${filename} (${buffer.length} bytes)`,
+      status: 'Valid',
+      relatedId: backup._id.toString(),
+    });
+
+    res.status(201).json({
+      message: 'Excel backup generated and stored securely.',
+      backup: {
+        _id: backup._id,
+        filename: backup.filename,
+        recordCount: backup.recordCount,
+        fileSizeBytes: backup.fileSizeBytes,
+        sha256: backup.sha256,
+        dateRangeStart: backup.dateRangeStart,
+        dateRangeEnd: backup.dateRangeEnd,
+        cleanupStage: backup.cleanupStage,
+        filters: backup.filters,
+        status: backup.status,
+        createdAt: backup.createdAt,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to generate Excel backup.' });
+  }
+};
+
+const deleteArchivedBookings = async (req, res) => {
+  try {
+    const { ids = [], backupId } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: 'No records selected for deletion.' });
+    }
+    if (!backupId) {
+      return res.status(400).json({ message: 'A verified Excel backup is required before deleting records.' });
+    }
+
+    const backup = await BookingBackup.findById(backupId);
+    if (!backup || backup.status !== 'Valid') {
+      return res.status(400).json({ message: 'Backup record not found or is no longer valid.' });
+    }
+
+    const hasFile = (backup.filePath && fs.existsSync(backup.filePath)) || (backup.fileData && backup.fileData.length > 0);
+    if (!hasFile) {
+      return res.status(400).json({ message: 'Backup file could not be verified in storage. Deletion blocked.' });
+    }
+
+    const backedUpSet = new Set(backup.recordIds.map((id) => String(id)));
+    const allCovered = ids.every((id) => backedUpSet.has(String(id)));
+    if (!allCovered) {
+      return res.status(400).json({
+        message: 'Selected records do not match this backup. Export a fresh Excel backup for the exact selected records.',
+      });
+    }
+
+    const targetBookings = await Booking.find({ _id: { $in: ids } });
+    const pendingPayments = targetBookings.filter((b) => b.paymentStatus === 'Pending' && b.status !== 'Cancelled');
+    if (pendingPayments.length > 0) {
+      return res.status(400).json({
+        message: `Deletion blocked: ${pendingPayments.length} selected record(s) have Pending payments.`,
+      });
+    }
+
+    const refCodes = targetBookings.flatMap((b) => [b.ticketCode, b.paymentReference]).filter(Boolean);
+    if (refCodes.length > 0) {
+      const openDisputes = await Complaint.countDocuments({
+        bookingId: { $in: refCodes },
+        status: { $nin: ['Resolved', 'Rejected'] },
+      });
+      if (openDisputes > 0) {
+        return res.status(400).json({
+          message: `Deletion blocked: ${openDisputes} selected record(s) have unresolved complaints/disputes.`,
+        });
+      }
+    }
+
+    const delRes = await Booking.deleteMany({ _id: { $in: ids } });
+    backup.deletedRecordsAt = new Date();
+    backup.deletedBy = req.user._id;
+    await backup.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'Archive',
+      actionTitle_en: `Deleted ${delRes.deletedCount} Archived Booking(s)`,
+      actionTitle_am: `${delRes.deletedCount} የቆዩ ቦታ ማስያዣዎች ተሰርዘዋል`,
+      details_en: `Verified against backup ${backup.filename}`,
+      status: 'Deleted',
+      relatedId: backup._id.toString(),
+    });
+
+    res.json({
+      message: `Deleted ${delRes.deletedCount} booking record(s) after verifying backup ${backup.filename}.`,
+      deletedCount: delRes.deletedCount,
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const listBookingBackups = async (req, res) => {
+  try {
+    const { date = '', admin = '' } = req.query;
+    const list = await BookingBackup.find()
+      .select('-fileData')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    let filtered = list;
+    if (date.trim()) {
+      filtered = filtered.filter((b) => new Date(b.createdAt).toISOString().slice(0, 10) === date.trim());
+    }
+    if (admin.trim()) {
+      const term = admin.trim().toLowerCase();
+      filtered = filtered.filter((b) => String(b.adminEmail || '').toLowerCase().includes(term));
+    }
+    res.json(filtered);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const downloadBookingBackup = async (req, res) => {
+  try {
+    const backup = await BookingBackup.findById(req.params.id);
+    if (!backup || backup.status === 'Deleted') {
+      return res.status(404).json({ message: 'Backup not found.' });
+    }
+    let buffer = null;
+    if (backup.filePath && fs.existsSync(backup.filePath)) {
+      buffer = fs.readFileSync(backup.filePath);
+    } else if (backup.fileData && backup.fileData.length > 0) {
+      buffer = backup.fileData;
+    }
+    if (!buffer) {
+      return res.status(404).json({ message: 'Backup file is no longer available.' });
+    }
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${backup.filename}"`);
+    return res.send(buffer);
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+const deleteBookingBackup = async (req, res) => {
+  try {
+    const backup = await BookingBackup.findById(req.params.id);
+    if (!backup) return res.status(404).json({ message: 'Backup not found.' });
+
+    if (backup.deletedRecordsAt) {
+      const ageDays = (Date.now() - new Date(backup.deletedRecordsAt).getTime()) / (1000 * 60 * 60 * 24);
+      if (ageDays < 30) {
+        return res.status(400).json({
+          message: 'Retention rule: Backups used to authorize record deletions must be retained for at least 30 days.',
+        });
+      }
+    }
+
+    if (backup.filePath && fs.existsSync(backup.filePath)) {
+      fs.unlinkSync(backup.filePath);
+    }
+    backup.status = 'Deleted';
+    backup.fileData = undefined;
+    await backup.save();
+
+    res.json({ message: `Backup ${backup.filename} deleted.` });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const getRetentionEligibleBookings = async (req, res) => {
+  try {
+    const retentionDays = Math.max(0, Number(req.query.retentionDays ?? 90));
+    const cutoffDate = new Date(Date.now() - retentionDays * 86400000);
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const query = {
+      archiveStatus: { $ne: 'Quarantined' },
+      createdAt: { $lte: cutoffDate },
+      paymentStatus: { $ne: 'Pending' },
+      $or: [
+        { status: 'Cancelled' },
+        { status: 'Confirmed', travelDate: { $lte: todayStr } },
+        { paymentStatus: { $in: ['Failed', 'Cancelled', 'Refunded'] } },
+      ],
+    };
+
+    const raw = await Booking.find(query).populate('scheduleId').sort({ createdAt: -1 });
+    const refCodes = raw.flatMap((b) => [b.ticketCode, b.paymentReference]).filter(Boolean);
+    let disputedSet = new Set();
+    if (refCodes.length > 0) {
+      const openComplaints = await Complaint.find({
+        bookingId: { $in: refCodes },
+        status: { $nin: ['Resolved', 'Rejected'] },
+      }).select('bookingId');
+      disputedSet = new Set(openComplaints.map((c) => c.bookingId));
+    }
+
+    const eligible = raw.filter((b) => !disputedSet.has(b.ticketCode) && !disputedSet.has(b.paymentReference));
+    const filtered = filterHistoryInMemory(eligible, {
+      passenger: req.query.passenger || '',
+      trip: req.query.trip || '',
+    });
+
+    res.json({
+      retentionDays,
+      cutoffDate,
+      total: filtered.length,
+      allEligibleIds: filtered.map((b) => b._id),
+      estimatedBytes: Buffer.byteLength(JSON.stringify(filtered), 'utf8'),
+      items: filtered.slice(0, 100),
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const verifyBookingBackupIntegrity = async (req, res) => {
+  try {
+    const backup = await BookingBackup.findById(req.params.id);
+    if (!backup || backup.status === 'Deleted') {
+      return res.status(404).json({ valid: false, message: 'Backup not found.' });
+    }
+    let buffer = null;
+    if (backup.filePath && fs.existsSync(backup.filePath)) {
+      buffer = fs.readFileSync(backup.filePath);
+    } else if (backup.fileData && backup.fileData.length > 0) {
+      buffer = backup.fileData;
+    }
+    if (!buffer) {
+      return res.status(404).json({ valid: false, message: 'Backup file missing from storage.' });
+    }
+    const recomputed = crypto.createHash('sha256').update(buffer).digest('hex');
+    const valid = Boolean(backup.sha256 && recomputed === backup.sha256 && backup.recordCount === backup.recordIds.length);
+    if (valid) {
+      backup.verifiedAt = new Date();
+      await backup.save();
+    }
+    res.json({
+      valid,
+      sha256: recomputed,
+      storedSha256: backup.sha256,
+      recordCount: backup.recordCount,
+      dateRangeStart: backup.dateRangeStart,
+      dateRangeEnd: backup.dateRangeEnd,
+      verifiedAt: backup.verifiedAt,
+    });
+  } catch (error) {
+    res.status(500).json({ valid: false, message: error.message });
+  }
+};
+
+const quarantineArchivedBookings = async (req, res) => {
+  try {
+    const { ids = [], backupId, graceDays = 7 } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0 || !backupId) {
+      return res.status(400).json({ message: 'Selected record IDs and a verified backupId are required.' });
+    }
+    const backup = await BookingBackup.findById(backupId);
+    if (!backup || backup.status !== 'Valid') {
+      return res.status(400).json({ message: 'Valid backup not found.' });
+    }
+    const buffer = (backup.filePath && fs.existsSync(backup.filePath))
+      ? fs.readFileSync(backup.filePath)
+      : backup.fileData;
+    if (!buffer || (backup.sha256 && crypto.createHash('sha256').update(buffer).digest('hex') !== backup.sha256)) {
+      return res.status(400).json({ message: 'Backup integrity verification failed (SHA-256 mismatch).' });
+    }
+    const backedUpSet = new Set(backup.recordIds.map((id) => String(id)));
+    if (!ids.every((id) => backedUpSet.has(String(id)))) {
+      return res.status(400).json({ message: 'Selected records do not match this backup.' });
+    }
+
+    const targets = await Booking.find({ _id: { $in: ids } });
+    const pendingPay = targets.filter((b) => b.paymentStatus === 'Pending' && b.status !== 'Cancelled');
+    if (pendingPay.length > 0) {
+      return res.status(400).json({ message: `${pendingPay.length} record(s) have Pending payments and cannot be quarantined.` });
+    }
+
+    const now = new Date();
+    const graceMs = Math.max(0, Number(graceDays) || 0) * 86400000;
+    const graceExpiresAt = new Date(now.getTime() + graceMs);
+
+    await Booking.updateMany(
+      { _id: { $in: ids } },
+      {
+        $set: {
+          archiveStatus: 'Quarantined',
+          quarantinedAt: now,
+          quarantinedBy: req.user._id,
+          quarantineBackupId: backup._id,
+          graceExpiresAt,
+        },
+      }
+    );
+
+    backup.approvedBy = req.user._id;
+    backup.approvedByEmail = req.user.email;
+    backup.approvedAt = now;
+    backup.quarantinedAt = now;
+    backup.gracePeriodDays = Math.max(0, Number(graceDays) || 0);
+    backup.cleanupStage = 'Quarantined';
+    await backup.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'Archive',
+      actionTitle_en: `Quarantined ${ids.length} Booking(s) (Stage 1)`,
+      details_en: `Backup: ${backup.filename}, Grace: ${backup.gracePeriodDays}d`,
+      status: 'Quarantined',
+      relatedId: backup._id.toString(),
+    });
+
+    res.json({
+      message: `${ids.length} record(s) approved and quarantined (grace period: ${backup.gracePeriodDays} day(s)).`,
+      graceExpiresAt,
+      cleanupStage: 'Quarantined',
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const permanentlyDeleteQuarantinedBookings = async (req, res) => {
+  try {
+    const { backupId, forceGraceOverride = false } = req.body;
+    if (!backupId) return res.status(400).json({ message: 'backupId is required.' });
+
+    const backup = await BookingBackup.findById(backupId);
+    if (!backup || backup.status !== 'Valid' || backup.cleanupStage !== 'Quarantined') {
+      return res.status(400).json({ message: 'Backup must be in Quarantined stage before permanent deletion.' });
+    }
+
+    const quarantined = await Booking.find({ _id: { $in: backup.recordIds }, archiveStatus: 'Quarantined' });
+    if (quarantined.length === 0) {
+      return res.status(404).json({ message: 'No quarantined records found for this backup.' });
+    }
+
+    const notExpired = quarantined.filter((b) => b.graceExpiresAt && b.graceExpiresAt > new Date());
+    if (notExpired.length > 0 && !forceGraceOverride) {
+      return res.status(400).json({
+        message: `Grace period has not expired for ${notExpired.length} record(s). Wait until ${new Date(notExpired[0].graceExpiresAt).toLocaleDateString()} or use explicit override.`,
+      });
+    }
+
+    const delRes = await Booking.deleteMany({ _id: { $in: backup.recordIds }, archiveStatus: 'Quarantined' });
+    backup.cleanupStage = 'PermanentlyDeleted';
+    backup.deletedRecordsAt = new Date();
+    backup.deletedBy = req.user._id;
+    await backup.save();
+
+    await logActivity({
+      userId: req.user._id,
+      userEmail: req.user.email,
+      userRole: req.user.role,
+      category: 'Archive',
+      actionTitle_en: `Permanently Deleted ${delRes.deletedCount} Quarantined Booking(s) (Stage 2)`,
+      details_en: `Verified backup ${backup.filename} (SHA-256: ${backup.sha256.slice(0, 12)}...)`,
+      status: 'Deleted',
+      relatedId: backup._id.toString(),
+    });
+
+    res.json({
+      message: `Permanently deleted ${delRes.deletedCount} quarantined booking record(s).`,
+      deletedCount: delRes.deletedCount,
+      cleanupStage: 'PermanentlyDeleted',
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+const getCleanupHistory = async (req, res) => {
+  try {
+    const list = await BookingBackup.find()
+      .select('-fileData')
+      .sort({ createdAt: -1 })
+      .lean();
+    res.json(list);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 module.exports = {
   createBooking,
   initializeChapaPayment,
   verifyChapaPayment,
   cancelChapaPayment,
   chapaCallback,
+  getChapaMethodsDiagnostic,
+  getBookingHistory,
+  getRetentionEligibleBookings,
+  exportBookingHistoryBackup,
+  quarantineArchivedBookings,
+  permanentlyDeleteQuarantinedBookings,
+  deleteArchivedBookings,
+  listBookingBackups,
+  verifyBookingBackupIntegrity,
+  downloadBookingBackup,
+  deleteBookingBackup,
+  getCleanupHistory,
   finalizeVerifiedBooking,
   getBookings,
   getTicketOfficerOverview,

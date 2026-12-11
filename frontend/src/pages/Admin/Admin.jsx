@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { Users, History } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useLanguage } from '../../context/LanguageContext.jsx';
 import { API_URL, LOGO_URL, resolveImageUrl } from '../../utils/constants.js';
@@ -11,6 +12,8 @@ import LostFoundOfficerPanel from './panels/LostFoundOfficerPanel.jsx';
 import TicketOfficerPanel from './panels/TicketOfficerPanel.jsx';
 import ComplaintOfficerPanel from './panels/ComplaintOfficerPanel.jsx';
 import EmailSettingsPanel from './panels/EmailSettingsPanel.jsx';
+import BookingHistoryPanel from './panels/BookingHistoryPanel.jsx';
+import UserManagementPanel from './panels/UserManagementPanel.jsx';
 import ProfileSettingsPanel from '../../components/dashboard/ProfileSettingsPanel.jsx';
 import './Admin.css';
 
@@ -513,20 +516,11 @@ export default function Admin() {
         <button type="button" className={tab === 'bookings' ? 'active' : ''} onClick={() => selectTab('bookings')}>
           🎫 {t('tabBookings')}
         </button>
-        <button type="button" className={tab === 'drivers' ? 'active' : ''} onClick={() => selectTab('drivers')}>
-          🚌 {lang === 'am' ? 'የሹፌሮች አስተዳደር' : 'Driver Management'}
+        <button type="button" className={tab === 'bookingHistory' ? 'active' : ''} onClick={() => selectTab('bookingHistory')} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <History size={16} /> {lang === 'am' ? 'የቦታ ማስያዣ ታሪክ እና መጠባበቂያ' : 'Booking History & Backups'}
         </button>
-        <button type="button" className={tab === 'ticketOfficers' ? 'active' : ''} onClick={() => selectTab('ticketOfficers')}>
-          🎟️ {lang === 'am' ? 'የቲኬት ኦፊሰሮች' : 'Ticket Officers'}
-        </button>
-        <button type="button" className={tab === 'lostFoundPanel' ? 'active' : ''} onClick={() => selectTab('lostFoundPanel')}>
-          🔍 {lang === 'am' ? 'የጠፋ እና የተገኘ እቃ' : 'Lost & Found Panel'}
-        </button>
-        <button type="button" className={tab === 'complaintsPanel' ? 'active' : ''} onClick={() => selectTab('complaintsPanel')}>
-          📝 {lang === 'am' ? 'ቅሬታዎች እና ኦፊሰሮች' : 'Complaints & Officers'}
-        </button>
-        <button type="button" className={tab === 'users' ? 'active' : ''} onClick={() => selectTab('users')}>
-          👥 {t('tabUsers')}
+        <button type="button" className={tab === 'userManagement' ? 'active' : ''} onClick={() => selectTab('userManagement')} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Users size={16} /> {lang === 'am' ? 'የተጠቃሚዎች አስተዳደር' : 'User Management'}
         </button>
         <button type="button" className={tab === 'routes' ? 'active' : ''} onClick={() => selectTab('routes')}>
           🗺️ {t('tabRoutes')}
@@ -1483,6 +1477,27 @@ export default function Admin() {
               </table>
             </div>
           </div>
+        )}
+
+        {/* CENTRALIZED USER MANAGEMENT */}
+        {tab === 'userManagement' && (
+          <UserManagementPanel
+            token={user?.token}
+            currentUserId={user?._id}
+            usersList={usersList}
+            schedules={schedules}
+            routes={routes}
+            lostItems={lostItems}
+            foundItems={foundItems}
+            complaints={complaints}
+            onRefresh={fetchAll}
+            onNotify={showSuccess}
+          />
+        )}
+
+        {/* BOOKING HISTORY & BACKUP MANAGEMENT */}
+        {tab === 'bookingHistory' && (
+          <BookingHistoryPanel token={user?.token} onNotify={showSuccess} />
         )}
 
         {/* DRIVER MANAGEMENT PANEL */}

@@ -16,6 +16,8 @@ import Booking from './pages/Booking/Booking.jsx';
 import Admin from './pages/Admin/Admin.jsx';
 import AdminLogin from './pages/AdminLogin/AdminLogin.jsx';
 import Auth from './pages/Auth/Auth.jsx';
+import ForgotPassword from './pages/Auth/ForgotPassword.jsx';
+import ResetPassword from './pages/Auth/ResetPassword.jsx';
 import VerifyAccount from './pages/Auth/VerifyAccount.jsx';
 import DriverRegister from './pages/Auth/DriverRegister.jsx';
 import Dashboard from './pages/Dashboard/Dashboard.jsx';
@@ -47,6 +49,9 @@ export default function App() {
           <Route path="/complaints" element={<Complaints />} />
           <Route path="/lost-found" element={<LostFound />} />
           <Route path="/auth" element={<Auth />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-account" element={<VerifyAccount />} />
           <Route path="/verify-account/:token" element={<VerifyAccount />} />
           <Route path="/driver-register/:token" element={<DriverRegister />} />
           <Route path="/admin-login" element={<AdminLogin />} />
